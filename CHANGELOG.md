@@ -2,6 +2,17 @@
 
 Status 0.x: any release may break compatibility.
 
+## 0.1.2
+
+- `./host`: an endpoint that is turned on and off while the app runs, for example from a user
+  setting: `createEndpointSwitch`, `setEndpointSwitch`, `closeEndpointSwitchSync`. A change tells
+  whether the endpoint listens, why not, and which discovery file could not be removed.
+- `./host`: `apiEndpointEnabledBySetting`, the enabling rule for an app with such a setting.
+- `./host`: `removeApiLeftovers` cleans up after crashed instances without opening an endpoint.
+- `closeOpenedEndpoint` called while the endpoint is still opening resolves only when nothing listens
+  any more. Before, it resolved at once.
+- `OpenedEndpoint` has `failure`: why the endpoint could not be opened.
+
 ## 0.1.1
 
 - A method with `resultKind: 'image'` can return `image: { data, mimeType }` inline, as JPEG or PNG
