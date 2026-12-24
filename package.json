@@ -1,9 +1,12 @@
 {
   "name": "app-mcp-bridge",
   "version": "0.1.0",
-  "private": true,
   "description": "Lets an AI client drive a running desktop app: the app declares methods, the package serves them on a local, token-protected socket and turns them into MCP tools.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/takumifukasawa/app-mcp-bridge.git"
+  },
   "type": "module",
   "sideEffects": false,
   "engines": {
@@ -41,7 +44,8 @@
     "format:check": "prettier --check .",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm run test",
     "check:pack": "node scripts/check-pack.mjs",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "prepublishOnly": "npm run check"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2"
