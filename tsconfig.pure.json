@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "types": [], "paths": {} },
+  "include": ["src/contract", "src/window"],
+  "exclude": ["src/**/*.test.ts"]
+}
