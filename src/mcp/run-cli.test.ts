@@ -113,7 +113,8 @@ async function readSlowly(stream: Readable): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-describe('the command line through a pipe', () => {
+// each test starts a Node that loads the MCP SDK: over 5 s (the default limit) on a loaded machine
+describe('the command line through a pipe', { timeout: 30_000 }, () => {
   it('a 1 MB result arrives whole at a slow reader, exit 0', async () => {
     const { child, exit } = start('--call', 'big');
     const [out, err] = await Promise.all([readSlowly(child.stdout), readSlowly(child.stderr)]);
