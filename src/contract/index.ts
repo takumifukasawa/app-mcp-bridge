@@ -1,0 +1,26 @@
+/** `app-mcp-bridge/contract`: what an app declares. Pure: usable in main, a window and a client. */
+export {
+  API_BASE_ERROR_CODES,
+  API_BASE_METHOD_EFFECTS,
+  API_CALL_TIMEOUT_MS,
+  API_MAIN_TARGET,
+  createApiError,
+  isApiCall,
+  isApiError,
+  isApiReply,
+  methodTable,
+  rpcCodeFor,
+  toApiErrorBody,
+  type ApiBaseErrorCode,
+  type ApiBaseMethodEffect,
+  type ApiCall,
+  type ApiError,
+  type ApiErrorBody,
+  type ApiHello,
+  type ApiMethodSpec,
+  type ApiMethodTraits,
+  type ApiMethodUndo,
+  type ApiReply,
+  type JsonSchema,
+} from './contract.js';
+export { afterSeqState, newSeqBase, SEQ_SPAN, seqEpoch } from './seq.js';
