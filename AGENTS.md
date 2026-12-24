@@ -1,0 +1,85 @@
+<!-- harness:begin v=2.17.0 -->
+# エージェント運用の共通ルール（agent-harness 管理領域）
+
+このブロックは agent-harness が管理する。直したい場合は直してよいが、`harness diff` で差分を確認し上流へ戻すこと（詳細: `.agents/skills/harness-maintain/SKILL.md`）。
+プロジェクト固有のことは、このブロックの**外**に書く。
+
+## 地図（まず索引を読み、必要な doc だけ開く）
+
+| 知りたいこと | 場所 |
+|---|---|
+| 何がどこにあるか | `docs/README.md`（索引） |
+| いま何が済み・何が途中・次は何か | `docs/handoff.md` |
+| 数セッションに跨る作業の計画・進捗・決定ログ | `docs/plans/active/`（完了後は `completed/`） |
+| モジュール境界・依存の向き・機械的に強制している不変条件 | `docs/architecture.md` |
+| なぜそう決めたか（採用案と落選案） | `docs/decisions/` |
+| 過去に踏んだ罠と対処 | `docs/learnings.md` |
+| 既知の負債 | `docs/tech-debt.md` |
+| 依存ライブラリ等の外部知識の抜粋 | `docs/references/` |
+| 何を作るか（唯一の正） | `docs/spec/` |
+| 長期タスクの役割分担（統括 / 実装 / レビュー / 機械検査） | `docs/roles/` |
+| 長期タスクの機械可読な進行状態 | `.harness/state/progress.json`, `stages.json`（gitignore。レポートも含め `git add -f` でコミットしない。`doctor` が FAIL にする） |
+| 特定ディレクトリだけに効く規律 | そのディレクトリの `AGENTS.md`（一覧: `docs/rules/README.md`） |
+
+表の場所は雛形の**既定**。プロジェクトが別の場所を使うなら `docs/README.md` の索引にそう書く。**索引が正**で、索引にある限り「流儀と違う」とは扱わず、置き場を変える提案もしない。
+`docs/` がこのプロジェクトの永続事実の正本。エージェント固有のメモリ機能には「docs のどこを見るか」だけを残し、事実そのものは docs に書く。
+**リポジトリに無い知識は存在しない**: チャット・会議・口頭で決まったことは、docs に書き戻すまで「決まっていない」とみなす。
+
+## セッションの入口と出口
+
+- 作業を始めるとき（質問に答えるだけなら不要）: `.agents/skills/session-catchup/SKILL.md` の手順で現在地を掴む。全 doc を頭から読まない。スキルや `.harness/scripts/` が無ければ配布物が未インストール（clone 直後など。コミットしない）なので、`harness install` を回す。
+- 終了時・`/clear` 前・長い区切り: `.agents/skills/session-handoff/SKILL.md` の手順で `docs/handoff.md`（計画のある機能ブランチの上ではその計画）を更新し、`harness status` の結果を報告する。
+
+## 検証と報告
+
+- 実装後は `harness check --since auto`（`.harness/scripts/check.sh`。このタスクで変わったファイルに関係する検査だけが回る。起点は既定ブランチから分かれた点か、既定ブランチの上ならコミットしていない変更。始めに `git rev-parse HEAD` を控えたなら `--since <その ref>`）を回す。これが「完了」の客観条件。ここで落ちた検査は自分の変更のせいとして直す。例外は、差分に関係なく毎回全体を見る検査（`on` の無いもの）の失敗のうち、`docs/tech-debt.md` に既知の失敗として載っているものだけで、これは切り分けずに完了報告に 1 行書く。全部回す `harness check --full` は、計画の最終レビューの前とリリースの前、それに push の関門が求めたとき（`checks.sh` に `PUSH_FULL_CHECK=always` があるプロジェクト）に回す。検査の後にテストだけを直したときは、直したテストと数秒で終わる検査（整形・lint・型）だけを回し直す。`--since auto` の検査をもう一度回すのは製品のコードを変えたときだけ。
+- 振る舞いを変えたらテストを足す（バグ修正は再現テストから）。テスト基盤が無い・書けないときは足さずに完了報告へ理由を 1 行書く。確認は求めない。
+- 結果は出力ごと報告する。失敗はそのまま伝え、スキップした検査は明言する。
+- 検査を通すためにテストや検査そのものを弱めない。必要なら理由を `docs/decisions/` に残して人間に判断を委ねる。
+- 検査のエラー文に修復手順が書かれていれば、それに従う。書かれていなければ、直した後に検査側へ修復手順を足す（同じ迷いを二度させない）。
+
+## 計画と長期タスク
+
+- 数セッションに跨る作業は、着手前に `docs/plans/active/<slug>.md` に計画を書く（目的・受け入れ条件・タスク分解・決定ログ・進捗）。
+- 進捗と途中の決定は計画ファイルに追記する。会話に残さない。完了したら `docs/plans/completed/` へ移す。
+- 1 セッションに収まらない大きなタスクは `.agents/skills/task-orchestrate/SKILL.md` の手順で進める（統括は自分で実装せず、実装は 1 タスク 1 体、レビューは全タスク完了後に 1 回、検査は機械で。役割の定義は `docs/roles/`）。
+- 機械可読な進行状態は `.harness/state/` に置く。確定したことは spec / docs / コードに書き戻し、JSON には未確定だけ残す。
+
+## 記録の作法
+
+- 決定は「採用案・落選案・理由」の 3 点を `docs/decisions/` に書く。落選理由は再浮上時に効く。
+- ユーザーと合意した仕様変更は、会話に残すのではなく spec や docs に**書き戻す**。
+- 相対日付（「先週」「今日」）は絶対日付に直す。
+- `docs/learnings.md` に書くのは、コードや git log から導出できない罠と対処だけ。「再発したらまず X を見る」の形にする。
+
+## やらないこと
+
+- 破壊的な git 操作（`push --force`、push 済みの履歴の書き換え、ブランチ削除）を指示なしに行わない。push していないコミットは書き換えてよい（push 前のレビューで直すときなど）。push の関門が止めた push を `--no-verify` で通したり、`!` やターミナルで打つよう利用者に案内したりせず、止めた理由を直す。関門が未登録の固有名詞の確認を求めたら、候補を利用者に見せて判断を受けてから記録を付ける。
+- 秘密情報・個人情報・機械識別子（端末の UDID、署名のチーム ID、端末名、LAN の IP。形では見分けられず機械では止まらないので、環境変数か実行時の取得にし、実装役への指示にも実物を書かない）をコミットしない。コミットメッセージにもコミットするファイルにも、claude.ai のリンク（`Claude-Session:` の行のセッションの URL、Artifact の URL など）を入れない（公開されうる履歴に ID が残る。Remote Control や Artifact を使うと付けるよう指示されることがある。push の関門が止める。前からファイルに残っているものは `doctor` が WARN で挙げるので、新しいコミットで外す。`Co-Authored-By:` は付けてよい）。
+- ハーネス管理ファイル（`.harness/manifest.json` に `managed` と記録されているもの）を黙って改変したまま放置しない。
+<!-- harness:end -->
+
+# プロジェクト固有のルール
+
+## Commands
+
+- `npm run check`: format check, lint, typecheck, tests. Run it before every commit.
+- `npm run build`: `dist/`. `npm run check:pack`: packs, installs the tarball in an empty project and
+  runs the README's example over MCP.
+- Publishing: raise `version` and push to `main`; CI stages it on npm and the user approves it with
+  2FA. See `docs/releasing.md`.
+
+## Rules
+
+- This is a public repository and a security boundary of the apps that use it. No name, path or rule
+  of one app in `src/`; an app passes its own through `ApiAppIdentity`, its catalogue and options.
+- The entry points stay apart: `contract` is pure, `window` has no Node, `host` has no MCP SDK, only
+  `mcp` loads it (`test/boundary.test.ts`).
+- No classes: plain data and functions (`type X = {...}`, `createX()`, `doX(x)`).
+- The token is never logged and never in an error text. Limits, file modes and the order "token
+  first" in `src/host/` change only with a test.
+- An app and an MCP server of different versions meet on one machine: what is on the wire and in the
+  discovery file must stay readable for both.
+- `README.md` contains the example files word for word; change both together.
+- A change a user of the package can see goes into `CHANGELOG.md`.
+- Never push, create remotes or publish without the user asking.

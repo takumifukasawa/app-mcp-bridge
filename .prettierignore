@@ -1,3 +1,11 @@
 dist
 node_modules
 package-lock.json
+# agent-harness: distributed and managed files (harness update rewrites them; formatting them here
+# would mark them as hand-modified)
+.harness
+.agents
+.claude
+.codex
+.githooks
+AGENTS.md
