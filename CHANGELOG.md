@@ -12,6 +12,8 @@ Status 0.x: any release may break compatibility.
 - `closeOpenedEndpoint` called while the endpoint is still opening resolves only when nothing listens
   any more. Before, it resolved at once.
 - `OpenedEndpoint` has `failure`: why the endpoint could not be opened.
+- `--call` into a pipe whose reader closes early (`| head`) no longer fails now and then on macOS
+  (`ENOTCONN`).
 
 ## 0.1.1
 
