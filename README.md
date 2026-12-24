@@ -275,7 +275,10 @@ runCli({
 ```
 
 Bundle these with the app as usual. Electron runs the preload script of a sandboxed window as
-CommonJS, so build that one to CommonJS. If the main process cancels navigations in `will-navigate`,
+CommonJS and does not let it load packages, so build that one to CommonJS with this package bundled
+in. electron-vite leaves dependencies out of main and preload by default: add `app-mcp-bridge` to
+`build.externalizeDeps.exclude` of the preload, and of main if the packaged app ships no
+`node_modules`. If the main process cancels navigations in `will-navigate`,
 also use `createNavigationTracker`: such a page counts as gone and does not say ready again.
 
 Try it from a shell, with the app running and its endpoint open:
