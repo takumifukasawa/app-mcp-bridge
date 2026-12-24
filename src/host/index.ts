@@ -29,7 +29,7 @@ export {
 export { createNavigationTracker, type NavigationTracker } from './navigation.js';
 
 // letting other processes in
-export { apiEndpointEnabled, apiMode } from './enable.js';
+export { apiEndpointEnabled, apiEndpointEnabledBySetting, apiMode } from './enable.js';
 export {
   closeOpenedEndpoint,
   closeOpenedEndpointSync,
@@ -38,6 +38,14 @@ export {
   type OpenApiEndpointOptions,
   type OpenedEndpoint,
 } from './open-endpoint.js';
+export {
+  closeEndpointSwitchSync,
+  createEndpointSwitch,
+  setEndpointSwitch,
+  type EndpointSwitch,
+  type EndpointSwitchState,
+} from './endpoint-switch.js';
+export { removeApiLeftovers } from './leftovers.js';
 export { apiOutcome, createCallLog, withCallLog, type ApiCallLog } from './call-log.js';
 
 // the discovery files (for an app's own tests and tools)

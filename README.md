@@ -66,6 +66,8 @@ What protects the app:
 - **Off by default in packaged apps.** `apiEndpointEnabled` is true in dev runs (unpackaged, with
   electron-vite's `ELECTRON_RENDERER_URL`) and otherwise only when the app's environment variable or
   switch asks. This holds only if the app checks it before `openApiEndpoint`, as the example does.
+  An app with a user setting uses `apiEndpointEnabledBySetting` instead (see
+  [below](#turning-it-on-and-off-from-a-setting)).
 - **A refusal policy.** The app or the user (through an environment variable) can refuse methods by
   effect. A refused method never reaches its handler.
 - **Limits.** 16 connections, 8 calls in flight per connection, 4 MiB per request, and 5 seconds and
@@ -292,6 +294,37 @@ Try it from a shell, with the app running and its endpoint open:
 node mcp.js --instances
 node mcp.js --call exposure.set '{"stops": 1.5}'
 ```
+
+### Turning it on and off from a setting
+
+An app that lets the user decide uses a switch instead of `openApiEndpoint`. `options` is what
+`openApiEndpoint` takes; make one switch per process.
+
+```ts
+const endpoint = createEndpointSwitch(options);
+
+// at the start and whenever the setting changes
+async function applySetting(setting: boolean): Promise<void> {
+  const on = apiEndpointEnabledBySetting(IDENTITY, process.env, process.argv, setting);
+  const { listening, problem, leftFile } = await setEndpointSwitch(endpoint, on);
+  // show `problem` (a text) beside the setting: why it is not listening although it is on
+}
+
+// files of crashed instances; opening the endpoint does this too, but the setting may be off
+void removeApiLeftovers(IDENTITY);
+
+app.on('will-quit', () => closeEndpointSwitchSync(endpoint));
+process.on('exit', () => closeEndpointSwitchSync(endpoint));
+```
+
+- Changes run one after the other and the last one counts. Turning it on after a failure tries again.
+- A call that arrives once it is turned off is refused with the error code `disabled`.
+- `leftFile` is a discovery file that could not be removed. Listening has stopped all the same.
+- `endpoint.settled` is the state after the last change, for example for a settings page that opens
+  later.
+- `apiEndpointEnabledBySetting`: the app's environment variable (`0` off, `1` on) and switch come
+  before the setting. A test run follows the setting only with a discovery folder of its own
+  (`env.dir`). A dev run does not turn it on.
 
 ### Claude Desktop
 

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { ONE_WINDOW_APP } from '../../test/fixtures/one-window-app.js';
 import { TWO_WINDOW_APP } from '../../test/fixtures/two-window-app.js';
-import type { ApiInstance } from './discovery.js';
+import { socketAnswers, type ApiInstance } from './discovery.js';
 import type { ApiAppIdentity } from './identity.js';
 import {
   closeOpenedEndpoint,
@@ -91,3 +91,24 @@ it('leaves the roots out for an app that has none', async () => {
     'startedAt',
   ]);
 });
+
+it('closed while it is opening: resolves when nothing listens any more', async () => {
+  const log: string[] = [];
+  const opening = openApiEndpoint({
+    identity: ONE_WINDOW_APP,
+    dir: join(dir, 'instances'),
+    hello: () => null,
+    dispatch: async () => null,
+    describe: () => ({ appVersion: '1.0.0', apiVersion: 1, mode: 'packaged' }),
+    log: (l) => log.push(l),
+  });
+  let settled = false;
+  void opening.opened.then(() => (settled = true));
+  await Promise.all([closeOpenedEndpoint(opening), closeOpenedEndpoint(opening)]);
+  expect(settled).toBe(true); // it does not go on to listen later
+  expect(await opening.opened).toBeNull();
+  expect(await socketAnswers(opening.socket)).toBe(false);
+  expect(existsSync(join(dir, 'instances'))).toBe(false);
+  expect(opening.failure).toBeUndefined();
+  expect(log).toEqual([]);
+}, 60_000);

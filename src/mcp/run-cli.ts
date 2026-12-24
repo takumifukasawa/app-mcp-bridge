@@ -58,6 +58,9 @@ async function main(cli: CliApp, argv: readonly string[]): Promise<CliEnd | null
   }
 }
 
+/** What a write to a pipe its reader has closed fails with: EOF on Windows, at times ENOTCONN on macOS. */
+const CLOSED_PIPE: ReadonlySet<string> = new Set(['EPIPE', 'EOF', 'ENOTCONN']);
+
 /**
  * Write a line and wait until the system has all of it: a write to a pipe is asynchronous on
  * macOS, and `process.exit` drops what is still queued. Resolves to the error of a failed write,
@@ -68,8 +71,7 @@ function writeLine(stream: NodeJS.WriteStream, text: string): Promise<Error | nu
     // the stream also emits the failure; without a listener that ends the process with a stack
     stream.on('error', () => {});
     stream.write(`${text}\n`, (e?: NodeJS.ErrnoException | null) => {
-      // Windows says EOF for a closed pipe
-      resolve(!e || e.code === 'EPIPE' || e.code === 'EOF' ? null : e);
+      resolve(!e || CLOSED_PIPE.has(e.code ?? '') ? null : e);
     });
   });
 }

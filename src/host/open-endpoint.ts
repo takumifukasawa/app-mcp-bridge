@@ -3,16 +3,12 @@
  * discovery file; and the way back. Separate from the router, which works without it. The app calls
  * `closeOpenedEndpoint` when it quits and `closeOpenedEndpointSync` when the process exits.
  */
-import { tmpdir } from 'node:os';
-import { dirname } from 'node:path';
 import type { ApiCallLog } from './call-log.js';
 import {
   apiSocketPath,
   createApiToken,
   discoveryDir,
   DISCOVERY_VERSION,
-  pruneDeadSockets,
-  pruneStaleApiInstances,
   removeApiInstance,
   writeApiInstance,
   type ApiInstance,
@@ -24,6 +20,7 @@ import {
   type ApiEndpoint,
 } from './endpoint.js';
 import type { ApiAppIdentity } from './identity.js';
+import { removeApiLeftovers } from './leftovers.js';
 
 /** What the app tells about itself in its discovery file. */
 export type ApiInstanceInfo = Pick<
@@ -50,6 +47,10 @@ export type OpenedEndpoint = {
   endpoint: ApiEndpoint | null;
   file: string | null;
   closing: boolean;
+  /** Why it failed, once `opened` resolved to null for that reason. */
+  failure?: string;
+  /** Set once it is being closed; resolves when nothing listens any more. */
+  stopped?: Promise<void>;
 };
 
 export function openApiEndpoint(o: OpenApiEndpointOptions): OpenedEndpoint {
@@ -70,14 +71,7 @@ export function openApiEndpoint(o: OpenApiEndpointOptions): OpenedEndpoint {
   // housekeeping first: files / sockets of crashed instances; best effort, never fatal.
   // Then listen: a path that cannot be prepared rejects here (endpoint off, the app goes on).
   const open = async (): Promise<string | null> => {
-    try {
-      const gone = await pruneStaleApiInstances(identity, dir, { self });
-      const socks = pruneDeadSockets(identity, [dirname(socket), tmpdir(), '/tmp'], { self });
-      if (gone.length + socks.length > 0)
-        log(`[api] removed ${gone.length} stale instance(s), ${socks.length} stale socket(s)`);
-    } catch (e) {
-      log(`[api] stale instance cleanup failed: ${String(e)}`);
-    }
+    await removeApiLeftovers(identity, { dir, log });
     try {
       const ep = await startApiEndpoint({
         path: socket,
@@ -89,7 +83,7 @@ export function openApiEndpoint(o: OpenApiEndpointOptions): OpenedEndpoint {
         ...(o.audit ? { audit: o.audit } : {}),
       });
       if (state.closing) {
-        void stopApiEndpoint(ep);
+        await stopApiEndpoint(ep);
         return null;
       }
       state.endpoint = ep;
@@ -106,6 +100,7 @@ export function openApiEndpoint(o: OpenApiEndpointOptions): OpenedEndpoint {
       log(`[api] listening (discovery ${state.file})`);
       return state.file;
     } catch (e) {
+      state.failure = e instanceof Error ? e.message : String(e);
       log(`[api] endpoint failed to start: ${String(e)}`);
       return null;
     }
@@ -114,14 +109,19 @@ export function openApiEndpoint(o: OpenApiEndpointOptions): OpenedEndpoint {
   return state;
 }
 
-/** The app quits: take the discovery file away, stop listening. */
+/**
+ * The app quits: take the discovery file away, stop listening. Resolves when nothing listens any
+ * more, also when the endpoint was still opening.
+ */
 export function closeOpenedEndpoint(s: OpenedEndpoint): Promise<void> {
   s.closing = true;
   if (s.file) removeApiInstance(s.file);
   s.file = null;
   const ep = s.endpoint;
   s.endpoint = null;
-  return ep ? stopApiEndpoint(ep) : Promise.resolve();
+  // still opening: `openApiEndpoint` sees `closing` and stops it before `opened` resolves
+  s.stopped ??= ep ? stopApiEndpoint(ep) : s.opened.then(() => {});
+  return s.stopped;
 }
 
 /** Synchronous last-resort cleanup (process `exit`). */
