@@ -43,6 +43,11 @@ AI client --stdio--> MCP server --local socket--> app: main process --IPC--> app
 
 The MCP annotations (`readOnlyHint`, `destructiveHint`, `openWorldHint`) come from these.
 
+A method with `resultKind: 'image'` returns a picture beside its other fields: inline as
+`image: { data, mimeType }` (base64, `image/jpeg` or `image/png`; type `ApiImage`), or as a PNG in
+`png` (base64) or `path` (a file). The AI client gets it as an image and the other fields as JSON
+text.
+
 An app can add effects of its own: pass their names as the `Effect` type of its specs
 (`ApiMethodSpec<Target, ApiBaseMethodEffect | 'spendsCredits'>`) and give `apiMethodPolicyFromEnv`
 the whole list. A name outside that list is ignored there, so an effect that is left out cannot be
