@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createApiError, type ApiCall } from '../src/contract/index.js';
+import { createApiError, type ApiCall, type ApiImage } from '../src/contract/index.js';
 import { writeApiInstance } from '../src/host/discovery.js';
 import {
   callWindowBridge,
@@ -45,7 +45,14 @@ import { TWO_WINDOW_APP } from './fixtures/two-window-app.js';
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
 
 /** The app: a router in "main", a registry in its one "window", a function call as the IPC. */
-function createFoto(dir: string) {
+function createFoto(
+  dir: string,
+  view: () => unknown = () => {
+    const path = join(dir, 'view.png');
+    writeFileSync(path, PNG);
+    return { path, width: 1, height: 1 };
+  },
+) {
   const develop = { exposure: 0, open: true };
   const lines: string[] = [];
   let toWindow: ((c: ApiCall) => void) | null = null;
@@ -60,11 +67,7 @@ function createFoto(dir: string) {
     methods: METHODS,
     callWindow: (role, method, params, ms) => callWindowBridge(bridge, role, method, params, ms),
   });
-  registerMainApiHandler(router, 'photo.view', () => {
-    const path = join(dir, 'view.png');
-    writeFileSync(path, PNG);
-    return { path, width: 1, height: 1 };
-  });
+  registerMainApiHandler(router, 'photo.view', view);
 
   const page = createApiHandlerRegistry('photo');
   registerApiHandler(page, 'develop.set', (params) => {
@@ -193,6 +196,23 @@ describe('a second app from the package', () => {
     await close();
     await closeOpenedEndpoint(opened);
     expect(existsSync(file!)).toBe(false);
+  });
+
+  it('an inline JPEG arrives as image content', async () => {
+    const image: ApiImage = {
+      data: Buffer.from([0xff, 0xd8, 0xff, 0xe0]).toString('base64'),
+      mimeType: 'image/jpeg',
+    };
+    opened = createFoto(dir, () => ({ image, width: 1 })).open();
+    await opened.opened;
+    const { client, close } = await mcpClient();
+    const view = await client.callTool({ name: 'photo_view', arguments: {} });
+    expect(view.isError).toBeFalsy();
+    expect(view.content).toEqual([
+      { type: 'image', ...image },
+      { type: 'text', text: JSON.stringify({ width: 1 }, null, 2) },
+    ]);
+    await close();
   });
 
   it('with no app running the tools stay listed and a call says how to start it', async () => {

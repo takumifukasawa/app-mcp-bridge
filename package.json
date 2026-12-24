@@ -1,6 +1,6 @@
 {
   "name": "app-mcp-bridge",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Lets an AI client drive a running desktop app: the app declares methods, the package serves them on a local, token-protected socket and turns them into MCP tools.",
   "license": "MIT",
   "repository": {

@@ -70,6 +70,15 @@ export type ApiMethodTraits<Effect extends string = ApiBaseMethodEffect> =
 /** A JSON Schema object (descriptive: handlers validate their own params). */
 export type JsonSchema = { readonly [key: string]: unknown };
 
+export const API_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png'] as const;
+
+/** A picture inside a result, as its `image` field (see `ApiMethodSpec.resultKind`). */
+export type ApiImage = {
+  /** Base64, without a `data:` prefix. */
+  readonly data: string;
+  readonly mimeType: (typeof API_IMAGE_MIME_TYPES)[number];
+};
+
 /**
  * One method of the public catalogue: its route and the schemas of params / result. The hello
  * lists `name` + a hash of the schemas, so clients notice a changed method without a version bump.
@@ -87,8 +96,9 @@ export type ApiMethodSpec<
   readonly params: JsonSchema;
   readonly result: JsonSchema;
   /**
-   * `image`: the result is a picture, given as `path` (a PNG file) or `png` (base64), beside other
-   * fields; the MCP side returns it as image content. Not part of the schema hash.
+   * `image`: the result is a picture, given as `image` (an `ApiImage`: JPEG or PNG), `png` (base64)
+   * or `path` (a PNG file), beside other fields; the first of these present is used. The MCP side
+   * returns it as image content. Not part of the schema hash.
    */
   readonly resultKind?: 'image';
   /** How long main waits for the window's answer (default `API_CALL_TIMEOUT_MS`). */

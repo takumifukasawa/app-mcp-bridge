@@ -17,6 +17,7 @@ export {
   type ApiError,
   type ApiErrorBody,
   type ApiHello,
+  type ApiImage,
   type ApiMethodSpec,
   type ApiMethodTraits,
   type ApiMethodUndo,

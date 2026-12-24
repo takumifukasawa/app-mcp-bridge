@@ -114,6 +114,46 @@ describe('formatResult', () => {
     });
     expect(out.map((c) => c.type)).toEqual(['text']);
   });
+
+  const noRead = () => {
+    throw new Error('should not read');
+  };
+
+  it.each(['image/jpeg', 'image/png'])('inline image: %s, the other fields as text', (mimeType) => {
+    const out = formatResult('image', { image: { data: 'QUJD', mimeType }, width: 2 }, noRead);
+    expect(out).toEqual([
+      { type: 'image', data: 'QUJD', mimeType },
+      { type: 'text', text: JSON.stringify({ width: 2 }, null, 2) },
+    ]);
+  });
+
+  it('inline image wins over png and path; no base64 in the text', () => {
+    const image = { data: 'QUJD', mimeType: 'image/jpeg' };
+    const out = formatResult('image', { image, png: 'REVG', path: '/p.png' }, noRead);
+    expect(out).toEqual([
+      { type: 'image', ...image },
+      { type: 'text', text: JSON.stringify({ path: '/p.png' }, null, 2) },
+    ]);
+  });
+
+  it.each([
+    ['null', null],
+    ['a string', 'QUJD'],
+    ['no data', { mimeType: 'image/jpeg' }],
+    ['data not a string', { data: 7, mimeType: 'image/jpeg' }],
+    ['empty data', { data: '', mimeType: 'image/jpeg' }],
+    ['no mimeType', { data: 'QUJD' }],
+    ['unsupported mimeType', { data: 'QUJD', mimeType: 'image/webp' }],
+  ])('malformed image (%s): says so in text, no image and no base64', (_name, image) => {
+    const out = formatResult('image', { image, png: 'REVG', path: '/p.png', width: 2 }, noRead);
+    expect(out).toEqual([
+      {
+        type: 'text',
+        text: 'no image: the app returned a malformed `image` (expected non-empty base64 `data` and `mimeType` image/jpeg or image/png)',
+      },
+      { type: 'text', text: JSON.stringify({ path: '/p.png', width: 2 }, null, 2) },
+    ]);
+  });
 });
 
 describe('formatError', () => {

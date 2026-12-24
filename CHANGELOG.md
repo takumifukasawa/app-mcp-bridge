@@ -2,6 +2,12 @@
 
 Status 0.x: any release may break compatibility.
 
+## 0.1.1
+
+- A method with `resultKind: 'image'` can return `image: { data, mimeType }` inline, as JPEG or PNG
+  (type `ApiImage` in `./contract`). `png` and `path` work as before. An MCP server of 0.1.0 does not
+  know `image` and prints it as text, so update the server together with the app.
+
 ## 0.1.0
 
 First version, moved out of an existing app.
