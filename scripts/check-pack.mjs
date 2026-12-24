@@ -58,8 +58,9 @@ async function main() {
   mkdirSync(instances);
 
   // pack: the prepack script builds first
-  const [packed] = JSON.parse(
-    npm(['pack', '--json', '--silent', '--pack-destination', work], ROOT),
+  // npm 11 prints a list, npm 12 an object with the package's name as the key
+  const [packed] = Object.values(
+    JSON.parse(npm(['pack', '--json', '--silent', '--pack-destination', work], ROOT)),
   );
   const files = packed.files.map((f) => f.path);
   const stray = files.filter(
