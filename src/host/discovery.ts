@@ -58,6 +58,11 @@ export type ApiInstance = {
    * does not tell its instances apart by folder.
    */
   worktreeRoot?: string | null;
+  /**
+   * Tells this instance apart in the list a person or an AI client chooses from. Written once, when
+   * the endpoint opens: only a value that does not change, and no folder path.
+   */
+  label?: string;
   appVersion: string;
   apiVersion: number;
   mode: 'dev' | 'packaged';
@@ -190,6 +195,7 @@ export function listApiInstances(
       if (opts.prune) removeApiInstance(file);
       continue;
     }
+    if (typeof inst.label !== 'string') delete inst.label; // no reason to drop the instance
     out.push(inst);
   }
   return out.sort((a, b) => b.startedAt - a.startedAt);

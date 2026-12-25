@@ -89,11 +89,14 @@ afterAll(() => {
   rmSync(compiled, { recursive: true, force: true });
 });
 
-function start(...args: string[]) {
+const start = (...args: string[]) => startCli(CLI, 'instances', ...args);
+
+/** `instances`: the folder of the discovery files, in `dir`. */
+function startCli(cli: CliApp, instances: string, ...args: string[]) {
   const code = `import { runCli } from ${JSON.stringify(pathToFileURL(join(compiled, 'mcp/run-cli.js')).href)};
-runCli(${JSON.stringify(CLI)}, ${JSON.stringify(args)});`;
+runCli(${JSON.stringify(cli)}, ${JSON.stringify(args)});`;
   const child = spawn(process.execPath, ['--input-type=module', '--eval', code], {
-    env: { ...process.env, FOTO_API: join(dir, 'instances') },
+    env: { ...process.env, FOTO_API: join(dir, instances) },
     stdio: 'pipe',
   });
   children.push(child);
@@ -150,6 +153,27 @@ describe('the command line through a pipe', { timeout: 30_000 }, () => {
     const { child, exit } = start('--nope');
     expect(await readSlowly(child.stderr)).toContain('unexpected argument: --nope');
     expect(await exit).toBe(2);
+  });
+
+  it('several apps: --call names --instance, also for an app with the choose tool', async () => {
+    for (const pid of [process.pid, process.ppid])
+      writeApiInstance(join(dir, 'two'), {
+        kind: CLI.identity.discoveryKind,
+        version: 1,
+        pid,
+        socket: join(dir, 'none.sock'),
+        token: 't',
+        appVersion: '0',
+        apiVersion: 1,
+        mode: 'dev',
+        startedAt: pid,
+      });
+    const cli = { ...CLI, app: { ...CLI.app, chooseTool: true } };
+    const { child, exit } = startCli(cli, 'two', '--call', 'big');
+    const err = await readSlowly(child.stderr);
+    expect(err).toContain('choose one with --instance <pid>');
+    expect(err).not.toContain('choose_app');
+    expect(await exit).toBe(1);
   });
 
   it('serves MCP over stdio until stdin closes', async () => {

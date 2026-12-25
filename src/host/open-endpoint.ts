@@ -25,7 +25,7 @@ import { removeApiLeftovers } from './leftovers.js';
 /** What the app tells about itself in its discovery file. */
 export type ApiInstanceInfo = Pick<
   ApiInstance,
-  'projectRoot' | 'worktreeRoot' | 'appVersion' | 'apiVersion' | 'mode'
+  'projectRoot' | 'worktreeRoot' | 'label' | 'appVersion' | 'apiVersion' | 'mode'
 >;
 
 export type OpenApiEndpointOptions = {

@@ -44,12 +44,22 @@ function bestMatch(instances: readonly ApiInstance[], path: string): ApiInstance
 const hasRoots = (inst: ApiInstance): boolean =>
   inst.projectRoot !== undefined || inst.worktreeRoot !== undefined;
 
+const MAX_LABEL = 60;
+
+/** An app's label as part of one line: any text may be in the file. */
+function shownLabel(label: string): string {
+  const line = [...label.replace(/[\p{C}\p{Z}]+/gu, ' ').trim()];
+  const cut = line.length > MAX_LABEL ? `${line.slice(0, MAX_LABEL).join('')}…` : line.join('');
+  return cut === '' ? '' : `  ${JSON.stringify(cut)}`;
+}
+
 /** One line per instance; a folder the app does not give is left out. */
 export function describeInstances(instances: readonly ApiInstance[]): string {
   return instances
     .map(
       (i) =>
         `  pid ${i.pid}  ${i.mode}` +
+        shownLabel(i.label ?? '') +
         (i.worktreeRoot === undefined ? '' : `  worktree ${i.worktreeRoot ?? '-'}`) +
         (i.projectRoot === undefined ? '' : `  project ${i.projectRoot}`),
     )

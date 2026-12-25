@@ -30,8 +30,10 @@ async function main(cli: CliApp, argv: readonly string[]): Promise<CliEnd | null
   const parsed = parseArgs(argv);
   if (!parsed.ok)
     return { code: 2, err: `${bin}: ${parsed.message}\n\n${usageText(bin, identity)}` };
-  const b = createBridge({ identity, app, instance: parsed.instance });
   const { mode } = parsed;
+  // one call from a shell has no tool to choose with: its refusals name `--instance`
+  const chooseTool = app.chooseTool === true && mode.kind === 'serve';
+  const b = createBridge({ identity, app: { ...app, chooseTool }, instance: parsed.instance });
   if (mode.kind === 'help') return { code: 0, out: usageText(bin, identity) };
   if (mode.kind === 'instances') {
     const list = liveInstances(b);

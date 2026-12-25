@@ -104,6 +104,18 @@ describe('discovery files', () => {
     expect(listApiInstances(APP, dir)).toEqual([]);
   });
 
+  it('a label that is not a string is left out, the instance stays', () => {
+    const dir = tempDir();
+    writeApiInstance(dir, { ...inst(10, 1), label: 'left' });
+    writeApiInstance(dir, { ...inst(11, 2), label: 7 as unknown as string });
+    writeApiInstance(dir, { ...inst(12, 3), label: null as unknown as string });
+    expect(listApiInstances(APP, dir, { alive: () => true })).toEqual([
+      inst(12, 3),
+      inst(11, 2),
+      { ...inst(10, 1), label: 'left' },
+    ]);
+  });
+
   it('ignores foreign / broken files and sorts newest first', () => {
     const dir = tempDir();
     writeFileSync(join(dir, '1.json'), '{nope');
