@@ -16,3 +16,9 @@
 - 症状: 手元と CI は通るのに、Publish の `check:pack` が `object is not iterable` で落ちる。
 - 原因: Publish は npm を最新に上げてから検査する。npm 12 は `npm pack --json` を配列ではなく、パッケージ名をキーにしたオブジェクトで返す。
 - 対処 / 再発したら: 手元で `npx -y -p npm@latest -c 'npm run check:pack'` を回す。直した後の push ではバージョンが変わらず何も登録されないので、Actions の Publish を Run workflow で手動で動かす。
+
+## 2026-12-25 sandbox 内でローカルソケットのテストが失敗する
+
+- 症状: `npm run check` で複数のテストが失敗し、一部がタイムアウトする。
+- 原因: sandbox が Unix ドメインソケットの `listen` を拒否していた。
+- 再発したら: まず出力で `listen EPERM` を探す。該当すればローカルソケットの利用が許可された環境で同じ検査を再実行する。
