@@ -116,3 +116,7 @@ README、CHANGELOG、`index.ts` は 両方が触るので、それぞれは自�
   - R6 `chooseTool` のとき、接続に `pin` が無ければ `createMcpServer` が例外を出す。
   - R7 `maxItems` を超えた配列は要素を調べない。`enum` / `const` の照合は、値の全部のキーを候補の数だけ列挙しない。
   - R8 README: 書き込みの例に、登録の行、schema の `seq`、`checkParams` で cast が安全になることを足す。理由ごとの文、MCP サーバーの process にも同じ `env.dir` が要ること、`label` の例、エラーコードの表。CHANGELOG に、コードを網羅する型は `conflict` を足す必要があると書く。
+- 2026-12-25: R1〜R8 を実装した。決定の文に無かった点:
+  - `createApiConflict` の引数から `r` を外した。`data` に今の `seq` を入れなくなり、使わないため。
+  - 選んだアプリが消え、ほかに 1 つも動いていないときは `noInstance`（先にアプリの起動が要る）。ほかに動いていれば `chooseApp`。動いていない pid を渡した `choose_app` は一覧つきの `invalid`。
+  - `McpConnection.chooseApp` は、クライアントが送った値をそのまま受け取る（一覧を出せるのは接続の側だけ）。`pin` は任意の `signal` を受け取る。取り消された要求の答えはクライアントに届かないので、R3 の「1 回断った」に数えない。

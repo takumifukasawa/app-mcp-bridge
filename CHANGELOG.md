@@ -16,11 +16,15 @@ Status 0.x: any release may break compatibility.
 - `./host`: `createApiRouter` with `checkParams: true` refuses wrong params with `invalid` before a
   handler gets them, and throws at the start when a schema has a keyword it cannot check. Without it
   nothing changes: only unknown names are refused.
-- README: an example of a mark that shows the user when an AI app is at work.
+- README: an example of a mark that shows the user when an AI app is at work, and a table of the error
+  codes.
 - `./mcp`: `McpApp.chooseTool` adds the tool `choose_app`: with several instances running, the AI
   client chooses the one its calls go to. When that one quits, calls are refused until the client
-  chooses again. Without `chooseTool` nothing changes.
-- `./mcp`: `McpConnection` has two optional functions for it, `chooseApp` and `pin`.
+  chooses again. When it has not chosen and another instance takes the place of the one used, a call
+  is refused once, so that it reads again. These refusals have the code `chooseApp`. Without
+  `chooseTool` nothing changes.
+- `./mcp`: `McpConnection` has two optional functions for it, `chooseApp` and `pin`; with
+  `chooseTool` both are required.
 - `./host`: an app can give its instance a `label` in `describe`; the list of instances shows it.
 
 ## 0.1.2

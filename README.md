@@ -512,6 +512,8 @@ export function setCrop(params: unknown) {
 - Any other keyword makes `createApiRouter` throw when `checkParams` is on, instead of being skipped
   in silence. `unsupportedParamKeywords` names them, for example in a test of your catalogue.
 - A call without params is checked as `{}`; the handler gets what was sent. Results are not checked.
+- The entries of a list with more than `maxItems` are not checked: the length is the only problem
+  named.
 
 ### Showing the user that an AI app is connected
 
@@ -581,6 +583,11 @@ In `claude_desktop_config.json`:
 }
 ```
 
+The MCP server is a process of its own. If the app runs with another discovery folder (`env.dir`,
+here `FOTO_API_DIR`), the server needs the same variable, or it finds no instance: add
+`"env": { "FOTO_API_DIR": "/path/to/folder" }` beside `args`, or `-e FOTO_API_DIR=/path/to/folder` to
+the command below, before the `--`.
+
 ### Claude Code
 
 ```sh
@@ -597,25 +604,65 @@ Otherwise it lists the instances and stops; choose one with `--instance <pid>` i
 
 With `chooseTool: true` in the `app` of `runCli`, the server has one more tool, `choose_app`. A call
 that is refused because several instances run lists them, and the client calls `choose_app` with
-`instance`, the pid of one of them.
+`instance`, the pid of one of them. These refusals have the code `chooseApp`; with no instance
+running it is `noInstance`.
 
 - The tool is always listed, but refused where there is nothing to choose: with `--instance`, when
   the folder tells the instances apart, and when only one runs. After a first choice it can always
   be changed.
 - When the chosen instance quits, reads and writes are refused until the client chooses again, even
   if only one other is left. An instance that closed and reopened its endpoint counts as another one.
+- Without a choice, the only instance that runs is used. When another one has taken its place, the
+  calls that began before are refused once with `chooseApp`, so that the client reads again; the next
+  ones go to the new instance.
 - A call that is running when another instance is chosen ends with `connectionLost`. It is never sent
-  to the instance chosen then.
+  to the instance chosen then. To know whether it ran, the client chooses the one before again and
+  reads its state; the refusal says so.
 - The choice belongs to the process of the MCP server. Conversations that share the process share the
-  choice, so one can switch the instance under another. Without a choice, the only instance that runs
-  is used, also after another one quit. Use `chooseTool` in an app whose writes carry a `seq` that
+  choice, so one can switch the instance under another, and only one of them gets the refusal of a
+  changed instance. Use `chooseTool` in an app whose writes carry a `seq` that
   says what the client has read, and that refuses a write with an old one.
 - A connection of your own needs `chooseApp` for this, and `pin` so that a request does not move to
-  an instance chosen after it began (`McpConnection`).
+  an instance chosen after it began (`McpConnection`). `createMcpServer` throws without them.
 
-`describe` can return a `label`, a text shown in the list. It is written once, when the endpoint
-opens: do not put in a value that changes, such as the name of the open file, nor the path of a
-folder.
+`describe` can return a `label`, a text shown in the list, for example the profile the app was
+started with:
+
+```ts
+describe: () => ({ appVersion: version, apiVersion: API_VERSION, mode, label: `profile ${profile}` }),
+```
+
+It is written once, when the endpoint opens: do not put in a value that changes, such as the name of
+the open file, nor the path of a folder.
+
+### Error codes
+
+A refused call has a stable code: `error.data.code` on the socket, `error <code>: ...` in the text the
+AI gets. An app adds its own beside these.
+
+From the app (`API_BASE_ERROR_CODES` in `./contract`):
+
+| Code             | Meaning                                                                     | What to do next                                                 |
+| ---------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `busy`           | the app cannot take the call now, or too many connections or calls are open | wait, then call again                                           |
+| `invalid`        | unknown or wrong params; `data.path` says where                             | correct the params                                              |
+| `conflict`       | what the client has read is no longer what is open                          | read again, then decide whether the write is still right        |
+| `disabled`       | refused by the policy, or the endpoint is being turned off                  | do not repeat it; the user can change the setting               |
+| `unknownMethod`  | the app has no such method, or no handler for it                            | list the tools again; the versions of app and server may differ |
+| `timeout`        | the window did not answer in time; a write may still have run               | read the state before repeating a write                         |
+| `unauthorized`   | no hello before the call, or a wrong token                                  | read the discovery file again and connect anew                  |
+| `parse`          | a line that is not JSON, or is too long                                     | correct the client                                              |
+| `invalidRequest` | not a JSON-RPC 2.0 request, or a batch                                      | correct the client                                              |
+| `internal`       | a handler failed in an unexpected way                                       | read the state; it is a fault of the app                        |
+
+Only from the MCP server (`./mcp`); an app does not answer with these:
+
+| Code             | Meaning                                                                                                       | What to do next                                                    |
+| ---------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `noInstance`     | no instance to connect to; without `chooseTool` also: several run and none is singled out                     | start the app; for several, give `--instance`                      |
+| `chooseApp`      | with `chooseTool`: several run, the chosen one is gone, or another took its place                             | call `choose_app` if the text asks for it, and read before writing |
+| `notSent`        | the call was not sent; it did not run                                                                         | call again if it is meant for the instance used now                |
+| `connectionLost` | the connection ended during a write, or another instance was chosen during a call; it may or may not have run | read the state before repeating it                                 |
 
 ## Development
 
