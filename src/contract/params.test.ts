@@ -235,6 +235,46 @@ describe('params from outside', () => {
     expect(problems(schema, list).map((p) => p.path)).toEqual([[200_000]]);
   });
 
+  it('does not touch the entries of a list that is too long', () => {
+    let read = 0;
+    const list = new Proxy(new Array(1000).fill('x'), {
+      get(target, key, self) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) read++;
+        return Reflect.get(target, key, self) as unknown;
+      },
+    });
+    const items = { type: 'array', items: { type: 'number' } };
+    expect(says({ ...items, maxItems: 999 }, list)).toEqual([
+      'v must have at most 999 items, not 1000',
+    ]);
+    expect(read).toBe(0);
+    expect(says({ ...items, maxItems: 1000 }, list)).toHaveLength(101);
+    expect(read).toBeGreaterThan(0);
+  });
+
+  it('lists the keys of an object no more often for more values to compare with', () => {
+    const listings = (schema: (size: number) => JsonSchema, value: object) =>
+      [1, 50].map((size) => {
+        let n = 0;
+        const counted = new Proxy(value, {
+          ownKeys(target) {
+            n++;
+            return Reflect.ownKeys(target);
+          },
+        });
+        expect(says(schema(size), counted)).toHaveLength(1);
+        return n;
+      });
+    const values = (size: number) => Array.from({ length: size }, (_, a) => ({ a }));
+    const [one, many] = listings((size) => ({ enum: values(size) }), { a: -1, b: 1 });
+    expect(many).toBe(one);
+    const forms = listings((size) => ({ anyOf: values(size).map((v) => ({ const: v })) }), {
+      a: -1,
+      b: 1,
+    });
+    expect(forms[1]).toBe(forms[0]);
+  });
+
   it('does not copy long names and values', () => {
     const long = '\u{1F600}'.repeat(100_000);
     const closed = { properties: { v: { enum: ['a'] } }, additionalProperties: false };

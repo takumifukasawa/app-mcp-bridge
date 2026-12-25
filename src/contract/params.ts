@@ -163,16 +163,27 @@ function hasType(v: unknown, type: string): boolean {
   }
 }
 
+/** How many keys the objects of a call have: counted once, not again for every value of an enum. */
+type KeyCounts = WeakMap<object, number>;
+
+function keyCount(v: object, counts: KeyCounts): number {
+  let n = counts.get(v);
+  if (n === undefined) counts.set(v, (n = Object.keys(v).length));
+  return n;
+}
+
 /** `own`: from the schema; its depth limits the walk through `v`. */
-function isSame(own: unknown, v: unknown): boolean {
+function isSame(own: unknown, v: unknown, counts: KeyCounts): boolean {
   if (own === v) return true;
   if (Array.isArray(own))
-    return Array.isArray(v) && own.length === v.length && own.every((e, i) => isSame(e, v[i]));
+    return (
+      Array.isArray(v) && own.length === v.length && own.every((e, i) => isSame(e, v[i], counts))
+    );
   if (!isRecord(own) || !isRecord(v)) return false;
   const keys = Object.keys(own);
   return (
-    keys.length === Object.keys(v).length &&
-    keys.every((k) => Object.hasOwn(v, k) && isSame(own[k], v[k]))
+    keys.length === keyCount(v, counts) &&
+    keys.every((k) => Object.hasOwn(v, k) && isSame(own[k], v[k], counts))
   );
 }
 
@@ -183,7 +194,7 @@ function lengthOf(text: string): number {
   return n;
 }
 
-function check(schema: unknown, value: unknown, path: Path, out: Found[]): void {
+function check(schema: unknown, value: unknown, path: Path, out: Found[], counts: KeyCounts): void {
   if (isFull(out)) return;
   const add = (text: string, kind?: Found['kind']): void => {
     out.push({ path: [...path], message: `${placeOf(path)} ${text}`, ...(kind && { kind }) });
@@ -201,22 +212,22 @@ function check(schema: unknown, value: unknown, path: Path, out: Found[]): void 
     );
   }
 
-  if (keyword(schema, 'const') !== undefined && !isSame(schema['const'], value))
+  if (keyword(schema, 'const') !== undefined && !isSame(schema['const'], value, counts))
     add(`must be ${showOwn(schema['const'])}, not ${show(value)}`, 'const');
   const values = keyword<unknown[]>(schema, 'enum');
-  if (values && !values.some((v) => isSame(v, value))) {
+  if (values && !values.some((v) => isSame(v, value, counts))) {
     const text = `must be one of ${listed(values.map(showOwn))}, not ${show(value)}`;
     add(text, values.length === 1 ? 'const' : undefined);
   }
 
   if (typeof value === 'number') checkNumber(schema, value, add);
   else if (typeof value === 'string') checkString(schema, value, add);
-  else if (Array.isArray(value)) checkArray(schema, value, path, out, add);
-  else if (isRecord(value)) checkObject(schema, value, path, out, add);
+  else if (Array.isArray(value)) checkArray(schema, value, path, out, counts, add);
+  else if (isRecord(value)) checkObject(schema, value, path, out, counts, add);
 
   for (const name of ['oneOf', 'anyOf'] as const) {
     const forms = keyword<unknown[]>(schema, name);
-    if (forms) checkForms(name, forms, value, path, out, add);
+    if (forms) checkForms(name, forms, value, path, out, counts, add);
   }
 }
 
@@ -256,20 +267,22 @@ function checkArray(
   value: readonly unknown[],
   path: Path,
   out: Found[],
+  counts: KeyCounts,
   add: Add,
 ): void {
   const min = keyword<number>(schema, 'minItems');
   const max = keyword<number>(schema, 'maxItems');
   if (min !== undefined && value.length < min)
     add(`must have at least ${count(min, 'item')}, not ${value.length}`);
+  // the schema has set a limit: the entries of a list beyond it are not walked
   if (max !== undefined && value.length > max)
-    add(`must have at most ${count(max, 'item')}, not ${value.length}`);
+    return add(`must have at most ${count(max, 'item')}, not ${value.length}`);
   const items = keyword(schema, 'items') ?? true;
   for (let i = 0; i < value.length && !isFull(out); i++) {
     const at = [...path, i];
     if (value[i] === undefined)
       out.push({ path: at, message: `${placeOf(at)} is an empty place in the array` });
-    else check(items, value[i], at, out);
+    else check(items, value[i], at, out, counts);
   }
 }
 
@@ -278,6 +291,7 @@ function checkObject(
   value: Readonly<Record<string, unknown>>,
   path: Path,
   out: Found[],
+  counts: KeyCounts,
   add: Add,
 ): void {
   // a field that is undefined is not there: JSON has no undefined
@@ -294,10 +308,11 @@ function checkObject(
   }
   const props = keyword<Record<string, unknown>>(schema, 'properties') ?? {};
   const others = keyword(schema, 'additionalProperties');
+  if (others === undefined && Object.keys(props).length === 0) return;
   for (const key of Object.keys(value)) {
     if (isFull(out)) return;
     if (Object.hasOwn(props, key)) {
-      if (has(key)) check(props[key], value[key], [...path, key], out);
+      if (has(key)) check(props[key], value[key], [...path, key], out, counts);
     } else if (others === false) {
       const at = [...path, clip(key, NAME_LENGTH)];
       const known = Object.keys(props);
@@ -305,7 +320,7 @@ function checkObject(
         known.length > 0 ? `the known ones here: ${listed(known)}` : 'none is known here';
       out.push({ path: at, message: `unknown param ${placeOf(at)}; ${hint}` });
     } else if (others !== undefined && has(key)) {
-      check(others, value[key], [...path, clip(key, NAME_LENGTH)], out);
+      check(others, value[key], [...path, clip(key, NAME_LENGTH)], out, counts);
     }
   }
 }
@@ -324,11 +339,12 @@ function checkForms(
   value: unknown,
   path: Path,
   out: Found[],
+  counts: KeyCounts,
   add: Add,
 ): void {
   const found = forms.map((form) => {
     const problems: Found[] = [];
-    check(form, value, path, problems);
+    check(form, value, path, problems, counts);
     return problems;
   });
   const matching = forms.flatMap((form, i) => (found[i]!.length === 0 ? [formName(form, i)] : []));
@@ -364,7 +380,7 @@ export function apiParamProblems(
   params: unknown,
 ): ApiParamProblem[] {
   const found: Found[] = [];
-  check(spec.params, params ?? {}, [], found);
+  check(spec.params, params ?? {}, [], found, new WeakMap());
   const problems = found.slice(0, PROBLEM_LIMIT).map(({ path, message }) => ({ path, message }));
   if (found.length > PROBLEM_LIMIT)
     problems.push({ path: [], message: `there are more problems than these ${PROBLEM_LIMIT}` });
