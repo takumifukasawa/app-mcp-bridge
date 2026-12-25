@@ -2,7 +2,7 @@
 
 Status 0.x: any release may break compatibility.
 
-## Unreleased
+## 0.2.0
 
 - `./contract`: the precondition of a write: `createApiRevisions`, `bumpApiRevision`, `apiSeq`,
   `apiSeqReason` and `createApiConflict`. The app counts revisions of what is open, and refuses a
