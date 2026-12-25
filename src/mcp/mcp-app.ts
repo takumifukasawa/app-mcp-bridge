@@ -28,7 +28,7 @@ export type McpApp = {
   readonly rereadMethod?: string;
   /**
    * Adds the tool `choose_app`: with several instances running that no folder tells apart, the
-   * client chooses one. Needs a connection with `chooseApp`. Give the writes a precondition (what
+   * client chooses one. Needs a connection with `chooseApp` and `pin`. Give the writes a precondition (what
    * the client has read) too: the choice holds for every conversation that shares the server.
    */
   readonly chooseTool?: boolean;
@@ -49,8 +49,14 @@ export type McpConnection = {
   hello(): Promise<ApiHello>;
   call(method: string, params?: unknown): Promise<unknown>;
   close(): void;
-  /** Make every later call go to the instance with this pid (`McpApp.chooseTool`). */
-  chooseApp?(pid: number): Promise<ChooseOutcome>;
-  /** The connection for one request: refuses, instead of moving on, once another app is chosen. */
-  pin?(): Pick<McpConnection, 'hello' | 'call'>;
+  /**
+   * Make every later call go to the instance with this pid (`McpApp.chooseTool`). `instance` is
+   * what the client sent, of any type: refuse what is no pid of a running app, with the list.
+   */
+  chooseApp?(instance: unknown): Promise<ChooseOutcome>;
+  /**
+   * The connection for one request: refuses, instead of moving on, once another app is chosen.
+   * `signal` is aborted when the client no longer waits: a refusal then tells it nothing.
+   */
+  pin?(signal?: AbortSignal): Pick<McpConnection, 'hello' | 'call'>;
 };

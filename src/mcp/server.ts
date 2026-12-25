@@ -43,7 +43,7 @@ export function createMcpServer(app: McpApp, conn: McpConnection): Server {
       ...(app.chooseTool ? [chooseTool(app)] : []),
     ],
   }));
-  server.setRequestHandler(CallToolRequestSchema, async (req) => {
+  server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
     if (app.chooseTool && isChooseTool(req.params.name)) {
       const { changed, code, text } = await callChooseTool(conn, req.params.arguments);
       if (changed) await server.sendToolListChanged().catch(() => {}); // the client has gone
@@ -55,7 +55,7 @@ export function createMcpServer(app: McpApp, conn: McpConnection): Server {
       };
     }
     // before the first await: a call is meant for the app chosen when it arrived
-    const line = conn.pin?.() ?? conn;
+    const line = conn.pin?.(extra.signal) ?? conn;
     const tool = findTool(await currentTools(app, line), req.params.name);
     if (tool === null)
       return {

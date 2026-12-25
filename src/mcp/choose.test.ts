@@ -153,7 +153,7 @@ describe('two apps are running', { timeout: 120_000 }, () => {
   it('before a choice both are refused, with the list and how to choose', async () => {
     const [a, b] = [await run(A), await run(B, { label: 'second' })];
     const m = await mcp();
-    await expectRefused(m, null, /^error noInstance: Several Foto apps are running/);
+    await expectRefused(m, null, /^error chooseApp: Several Foto apps are running/);
     const { text } = await m.call(WRITE);
     expect(text).toContain(`pid ${A}  packaged`);
     expect(text).toContain(`pid ${B}  packaged  "second"`);
@@ -186,9 +186,13 @@ describe('two apps are running', { timeout: 120_000 }, () => {
     const [a, b] = [await run(A), await run(B)];
     const m = await mcp();
     await m.choose(A);
-    expect(await m.choose(999_999_999)).toMatchObject({ failed: true });
-    for (const bad of [undefined, `${B}`, 1.5, -1])
-      expect((await m.choose(bad)).text).toMatch(/^error invalid/);
+    for (const bad of [999_999_999, undefined, `${B}`, 1.5, -1, 0]) {
+      const { failed, text } = await m.choose(bad);
+      expect(failed).toBe(true);
+      expect(text).toMatch(/^error invalid: No .*as an integer/);
+      expect(text).toContain(`pid ${A} `);
+      expect(text).toContain(`pid ${B} `);
+    }
     await m.call(WRITE);
     expect([a.seen, b.seen]).toEqual([['develop.set'], []]);
     expect(m.changes()).toBe(1);
@@ -201,7 +205,7 @@ describe('two apps are running', { timeout: 120_000 }, () => {
     await m.call(WRITE);
     await quit(a);
     await m.lost();
-    await expectRefused(m, b, /The chosen app \(pid \d+\) is gone/);
+    await expectRefused(m, b, /^error chooseApp: The chosen app \(pid \d+\) is gone/);
     expect((await m.client.listTools()).tools.map((t) => t.name)).toEqual([
       READ,
       WRITE,
@@ -220,13 +224,13 @@ describe('two apps are running', { timeout: 120_000 }, () => {
     await quit(a);
     await quit(b);
     await m.lost();
-    await expectRefused(m, null, /is gone.*No running Foto app found/s);
+    await expectRefused(m, null, /^error noInstance: .*is gone.*No running Foto app found/s);
     expect((await m.choose(B)).text).toContain('No running Foto app found');
     await expectRefused(m, await run(B), /is gone/);
   });
 
   it.each([
-    [READ, /^error noInstance: The chosen app/],
+    [READ, /^error chooseApp: The chosen app/],
     [WRITE, /^error connectionLost: .*may or may not have run/],
   ])('the chosen one quits during %s: it is not sent to the other', async (name, text) => {
     const [a, b] = [await run(A), await run(B)];
@@ -343,6 +347,7 @@ describe('a choice while something is under way', { timeout: 120_000 }, () => {
     expect((await m.choose(B)).failed).toBe(false);
     for (const r of await Promise.all(running)) {
       expect(r.text).toMatch(/^error connectionLost: Another app was chosen/);
+      expect(r.text).toContain(`(\`choose_app\` with \`instance\` ${A}) and read the state again`);
     }
     expect(b.seen).toEqual([]);
     await m.call(WRITE);
@@ -374,6 +379,146 @@ describe('a choice while something is under way', { timeout: 120_000 }, () => {
     expect([a.seen, b.seen]).toEqual([[], ['develop.set']]);
   });
 });
+
+describe(
+  'never chosen, and another run takes the place of the one used',
+  { timeout: 120_000 },
+  () => {
+    const MOVED = /^error chooseApp: .*this one was not sent to it.*before writing/s;
+    const APP: McpApp = { ...CHOOSING, rereadMethod: 'photo.view' };
+
+    it.each([READ, WRITE])('%s is refused once, and the next call reaches it', async (name) => {
+      const a = await run(A);
+      const m = await mcp(APP);
+      expect((await m.call(READ)).failed).toBe(false); // the first connection is not refused
+      await quit(a);
+      await m.lost();
+      const b = await run(B);
+      const { text } = await m.call(name);
+      expect(text).toMatch(MOVED);
+      expect(text).toContain(`(pid ${A})`);
+      expect(text).toContain(`pid ${B} `);
+      expect(text).toContain('`photo_view`');
+      expect(text).toContain('choose_app');
+      expect(b.seen).toEqual([]);
+      expect((await m.call(WRITE)).failed).toBe(false);
+      expect(b.seen).toEqual(['develop.set']);
+    });
+
+    it('the same pid with another token is another run, each time', async () => {
+      let app = await run(A);
+      const m = await mcp(APP);
+      await m.call(READ);
+      for (let i = 0; i < 2; i++) {
+        await quit(app);
+        await m.lost();
+        app = await run(A);
+        expect((await m.call(WRITE)).text).toMatch(MOVED);
+        expect(app.seen).toEqual([]);
+        expect((await m.call(WRITE)).failed).toBe(false);
+      }
+    });
+
+    it('the same run after a lost connection is not refused', async () => {
+      const a = await run(A);
+      const m = await mcp(APP);
+      await m.call(READ);
+      for (const s of a.ep.sockets) s.destroy();
+      await m.lost();
+      expect((await m.call(WRITE)).failed).toBe(false);
+      expect(a.seen).toEqual(['photo.view', 'develop.set']);
+    });
+
+    it('noticed by the list of tools: the next calls are still refused, all that came together', async () => {
+      const a = await run(A);
+      const m = await mcp(APP);
+      await m.call(READ);
+      await quit(a);
+      await m.lost();
+      const b = await run(B);
+      await m.client.listTools();
+      await m.client.listTools();
+      const texts = (await Promise.all([WRITE, READ, WRITE].map((n) => m.call(n)))).map(
+        (r) => r.text,
+      );
+      for (const text of texts) expect(text).toMatch(MOVED);
+      expect(b.seen).toEqual([]);
+      expect((await m.call(WRITE)).failed).toBe(false);
+    });
+
+    it('every request that began before is refused, also after the first refusal', async () => {
+      const a = await run(A);
+      const bridge = makeBridge(APP);
+      const conn = bridgeConnection(bridge);
+      await conn.call('photo.view', {});
+      const early = [conn.pin!(), conn.pin!(), conn.pin!()];
+      await quit(a);
+      await until(() => bridge.client!.closed);
+      const b = await run(B);
+      const moved = { code: 'chooseApp' };
+      const write = (line: Pick<typeof conn, 'call'>) => line.call('develop.set', {});
+      await Promise.all(early.slice(1).map((l) => expect(write(l)).rejects.toMatchObject(moved)));
+      const late = conn.pin!();
+      await expect(write(early[0]!)).rejects.toMatchObject(moved);
+      expect(b.seen).toEqual([]);
+      await expect(write(late)).resolves.toEqual({ by: B });
+    });
+
+    it('a read in flight is not moved to it; a write in flight may have run, and the next is refused', async () => {
+      const a = await run(A);
+      const m = await mcp(APP);
+      await m.call(READ);
+      a.hold = true;
+      const running = [m.call(READ), m.call(WRITE)];
+      await until(() => a.seen.length === 3);
+      const b = await run(B);
+      await quit(a);
+      const [read, write] = await Promise.all(running);
+      expect(read!.text).toMatch(MOVED);
+      expect(write!.text).toMatch(/^error connectionLost: The connection to the app dropped/);
+      expect(b.seen).toEqual([]);
+    });
+
+    it('a refusal that a cancelled request got does not count', async () => {
+      const a = await run(A);
+      const bridge = makeBridge(APP);
+      const conn = bridgeConnection(bridge);
+      await conn.call('photo.view', {});
+      await quit(a);
+      await until(() => bridge.client!.closed);
+      const b = await run(B);
+      const write = (signal?: AbortSignal) => conn.pin!(signal).call('develop.set', {});
+      await expect(write(AbortSignal.abort())).rejects.toMatchObject({ code: 'chooseApp' });
+      await expect(write()).rejects.toMatchObject({ code: 'chooseApp' });
+      expect(b.seen).toEqual([]);
+      await expect(write()).resolves.toEqual({ by: B });
+    });
+
+    it('two others run instead: choosing one is enough', async () => {
+      const a = await run(A);
+      const m = await mcp(APP);
+      await m.call(READ);
+      await quit(a);
+      await m.lost();
+      const [b, c] = [await run(B), await run(C)];
+      await expectRefused(m, b, /^error chooseApp: Several/);
+      await m.choose(C);
+      expect((await m.call(WRITE)).failed).toBe(false);
+      expect([b.seen, c.seen]).toEqual([[], ['develop.set']]);
+    });
+
+    it('without chooseTool the call goes to it, as before', async () => {
+      const a = await run(A);
+      const m = await mcp(ONE_WINDOW_MCP);
+      await m.call(READ);
+      await quit(a);
+      await m.lost();
+      const b = await run(B);
+      expect((await m.call(WRITE)).failed).toBe(false);
+      expect(b.seen).toEqual(['develop.set']);
+    });
+  },
+);
 
 describe('where there is nothing to choose', { timeout: 120_000 }, () => {
   async function expectNotNeeded(m: Mcp, pid: number, used: App, why: string) {
@@ -414,7 +559,7 @@ describe('where there is nothing to choose', { timeout: 120_000 }, () => {
     publish(A, sockPath(), createApiToken(), { projectRoot: '/w/a' });
     const [b, c] = [await run(B, { projectRoot: '/w/b' }), await run(C, { projectRoot: '/w/c' })];
     const m = await mcp(CHOOSING, makeBridge(CHOOSING, { cwd: '/w/a' }));
-    await expectRefused(m, b, /Several Foto apps are running/);
+    await expectRefused(m, b, /^error chooseApp: Several Foto apps are running/);
     expect((await m.choose(C)).failed).toBe(false);
     await m.call(WRITE);
     expect([b.seen, c.seen]).toEqual([[], ['develop.set']]);
@@ -442,7 +587,10 @@ describe('the tool', { timeout: 120_000 }, () => {
       inputSchema: { required: ['instance'], additionalProperties: false },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     });
-    expect((await m.choose(A)).text).toContain('No running Foto app found');
+    for (const pid of [A, undefined])
+      expect((await m.choose(pid)).text).toMatch(
+        /^error noInstance: No running Foto app found.*same call to choose_app lists/,
+      );
   });
 
   it('without chooseTool nothing of it is there, and the texts are the ones before', async () => {
@@ -468,7 +616,11 @@ describe('the tool', { timeout: 120_000 }, () => {
     expect(() => createMcpServer(clash, conn)).toThrow('choose.app');
     expect(() => createMcpServer({ ...clash, chooseTool: false }, conn)).not.toThrow();
     const { hello, call, close } = conn;
-    expect(() => createMcpServer(CHOOSING, { hello, call, close })).toThrow('chooseApp');
+    expect(() => createMcpServer(CHOOSING, { hello, call, close })).toThrow('no chooseApp');
+    const { chooseApp } = conn;
+    expect(() => createMcpServer(CHOOSING, { hello, call, close, chooseApp: chooseApp! })).toThrow(
+      'no pin',
+    );
     expect(() => createMcpServer(ONE_WINDOW_MCP, { hello, call, close })).not.toThrow();
   });
 });
