@@ -18,7 +18,7 @@ AI client --stdio--> MCP server --local socket--> app: main process --IPC--> app
 
 | Import                    | Where it runs            | What it holds                                                                 |
 | ------------------------- | ------------------------ | ----------------------------------------------------------------------------- |
-| `app-mcp-bridge/contract` | anywhere (no Node, DOM)  | the types of a method and a call, error codes, `afterSeq` helpers             |
+| `app-mcp-bridge/contract` | anywhere (no Node, DOM)  | the types of a method and a call, error codes, revisions (`seq`)              |
 | `app-mcp-bridge/host`     | the app's main process   | router, window bridge, endpoint, discovery file, call log                     |
 | `app-mcp-bridge/window`   | a window of the app      | the registry of the window's handlers                                         |
 | `app-mcp-bridge/mcp`      | the MCP server's process | the command line, the MCP server, the client of the socket (uses the MCP SDK) |
@@ -325,6 +325,62 @@ process.on('exit', () => closeEndpointSwitchSync(endpoint));
 - `apiEndpointEnabledBySetting`: the app's environment variable (`0` off, `1` on) and switch come
   before the setting. A test run follows the setting only with a discovery folder of its own
   (`env.dir`). A dev run does not turn it on.
+
+### Writing only to what the client has seen
+
+Between a read and a write of the AI, the user may open another document or edit this one. With
+revisions, every answer carries a `seq`, a write sends the last one back, and the app refuses with
+the error code `conflict` when it is not the present one.
+
+```ts
+// edits.ts, in the window: an edit is only taken for the photo and the state the client has seen
+import {
+  apiSeq,
+  apiSeqReason,
+  bumpApiRevision,
+  createApiConflict,
+  createApiRevisions,
+} from 'app-mcp-bridge/contract';
+
+const shown = { photo: 'a.jpg', layer: 'main' }; // stands for the app's own state
+let stops = 0;
+
+const revisions = createApiRevisions(['photo', 'layer'], shown); // from the outermost in
+
+/** The app calls this after every change, the user's and the client's. */
+export const changed = (): number => bumpApiRevision(revisions, shown);
+
+/** The user opens another photo. */
+export function openPhoto(photo: string): void {
+  shown.photo = photo;
+  changed();
+}
+
+/** Handler of a read: the client gets the seq to send with its next write. */
+export const getExposure = () => ({ ...shown, stops, seq: apiSeq(revisions) });
+
+/** Handler of a write. */
+export function setExposure(params: { stops: number; seq: number }) {
+  const why = apiSeqReason(revisions, params.seq);
+  if (why) {
+    const what = why.reason === 'other' ? `another ${why.key} is open` : 'the photo has changed';
+    throw createApiConflict(revisions, why, `${what}; read it again before you edit`, { ...shown });
+  }
+  stops = params.stops; // no `await` between the check and the change
+  return { stops, seq: changed() };
+}
+```
+
+- `apiSeqReason` answers null for the present `seq`, else `{ reason }`: `other` (with `key`, the
+  outermost key that differs), `edited` (the same subject, changed or opened again), `notThisRun`
+  (from before the page was loaded, or never given out) or `tooOld` (more than 200 changes of subject
+  ago).
+- The `data` of the error holds `reason`, `key` for `other`, the present `seq` and the fields you
+  add. Yours cannot replace these three.
+- **Check and change in one go.** If the handler waits for something between `apiSeqReason` and the
+  change, the user can switch in that time. Do the slow work first, then check, then change.
+- A read that waits for an edit (`afterSeq`) can treat the reasons differently, for example go on
+  after `edited` and refuse after `other`.
 
 ### Claude Desktop
 

@@ -12,11 +12,13 @@
 /**
  * The error codes the package itself answers with, including the transport-level ones: `parse` (not JSON), `invalidRequest` (not a JSON-RPC request),
  * `unauthorized` (no successful hello, or a wrong token) and `internal` (a handler failed in an
- * unexpected way). An app adds its own beside them (any other string).
+ * unexpected way). `conflict` is only answered by an app that uses `createApiConflict`. An app adds
+ * its own beside them (any other string).
  */
 export const API_BASE_ERROR_CODES = [
   'busy',
   'invalid',
+  'conflict',
   'disabled',
   'unknownMethod',
   'timeout',
