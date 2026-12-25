@@ -3,16 +3,22 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { photo, setCrop } from './crop.js';
-import { getExposure, openPhoto, setExposure } from './edits.js';
+import { createApiRouter, routeApiCall } from 'app-mcp-bridge/host';
+import { createApiHandlerRegistry } from 'app-mcp-bridge/window';
+import { EDIT_METHODS } from './edit-methods.js';
+import { changed, getExposure, openPhoto, registerEdits, setExposure } from './edits.js';
 import { createAiMark } from './mark.js';
 
 const HERE = import.meta.dirname;
 const README = readFileSync(resolve(HERE, '../../README.md'), 'utf8');
 
-it.each(['edits.ts', 'crop.ts', 'mark.ts'])('the README shows %s as it is', (f) => {
-  const code = readFileSync(join(HERE, f), 'utf8');
-  expect(README.includes(`\`\`\`ts\n${code}\`\`\``), `copy ${f} into README.md`).toBe(true);
-});
+it.each(['edit-methods.ts', 'edits.ts', 'crop.ts', 'mark.ts'])(
+  'the README shows %s as it is',
+  (f) => {
+    const code = readFileSync(join(HERE, f), 'utf8');
+    expect(README.includes(`\`\`\`ts\n${code}\`\`\``), `copy ${f} into README.md`).toBe(true);
+  },
+);
 
 describe('edits.ts', () => {
   it('takes an edit with the present seq and refuses one for another photo', () => {
@@ -22,6 +28,28 @@ describe('edits.ts', () => {
     openPhoto('b.jpg');
     expect(() => setExposure({ stops: 2, seq: edited.seq })).toThrow('another photo is open');
     expect(getExposure()).toMatchObject({ photo: 'b.jpg', stops: 1 });
+  });
+
+  it('works through the router, which lets no other params in', async () => {
+    const registry = createApiHandlerRegistry('photo');
+    registerEdits(registry);
+    const router = createApiRouter<'photo'>({
+      methods: EDIT_METHODS,
+      checkParams: true,
+      callWindow: async (_role, method, params) => registry.handlers.get(method)!(params),
+    });
+    const { seq } = (await routeApiCall(router, 'exposure.get', {})) as { seq: number };
+    for (const params of [{ stops: 3 }, { stops: '3', seq }, undefined])
+      await expect(routeApiCall(router, 'exposure.set', params)).rejects.toMatchObject({
+        apiError: { code: 'invalid' },
+      });
+    changed();
+    await expect(routeApiCall(router, 'exposure.set', { stops: 3, seq })).rejects.toMatchObject({
+      message: 'the photo has changed since you read it; read it again before you edit',
+      apiError: { code: 'conflict', data: { reason: 'edited' } },
+    });
+    await routeApiCall(router, 'exposure.set', { stops: 3, seq: seq + 1 });
+    expect(getExposure().stops).toBe(3);
   });
 });
 

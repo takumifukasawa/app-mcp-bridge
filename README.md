@@ -338,6 +338,38 @@ revisions, every answer carries a `seq`, a write sends the last one back, and th
 the error code `conflict` when it is not the present one.
 
 ```ts
+// edit-methods.ts: part of METHODS in api.ts. The write asks for the seq of what the client has read
+import type { ApiMethodSpec } from 'app-mcp-bridge/contract';
+
+export const EDIT_METHODS: readonly ApiMethodSpec<'photo'>[] = [
+  {
+    name: 'exposure.get',
+    target: 'photo',
+    traits: { access: 'read' },
+    summary: 'The exposure of the open photo, and the `seq` to send with the next write.',
+    params: { type: 'object', properties: {}, additionalProperties: false },
+    result: { type: 'object' },
+  },
+  {
+    name: 'exposure.set',
+    target: 'photo',
+    traits: { access: 'write', undo: 'app', effects: [] },
+    summary: 'Set the exposure in stops (-5 to 5). On `conflict`, read again before you retry.',
+    params: {
+      type: 'object',
+      required: ['stops', 'seq'],
+      properties: {
+        stops: { type: 'number', minimum: -5, maximum: 5 },
+        seq: { type: 'integer', description: 'The `seq` of the last answer you have read.' },
+      },
+      additionalProperties: false,
+    },
+    result: { type: 'object' },
+  },
+];
+```
+
+```ts
 // edits.ts, in the window: an edit is only taken for the photo and the state the client has seen
 import {
   apiSeq,
@@ -345,7 +377,9 @@ import {
   bumpApiRevision,
   createApiConflict,
   createApiRevisions,
+  type ApiSeqReason,
 } from 'app-mcp-bridge/contract';
+import { registerApiHandler, type ApiHandlerRegistry } from 'app-mcp-bridge/window';
 
 const shown = { photo: 'a.jpg', layer: 'main' }; // stands for the app's own state
 let stops = 0;
@@ -361,27 +395,65 @@ export function openPhoto(photo: string): void {
   changed();
 }
 
+/** What the AI is told, by reason. */
+function textOf(why: ApiSeqReason<'photo' | 'layer'>): string {
+  switch (why.reason) {
+    case 'other':
+      return `another ${why.key} is open`;
+    case 'edited':
+      return 'the photo has changed since you read it';
+    case 'notThisRun':
+      return 'this seq is not from this run of the app';
+    case 'tooOld':
+      return 'this seq is too old to tell what it was about';
+  }
+}
+
 /** Handler of a read: the client gets the seq to send with its next write. */
 export const getExposure = () => ({ ...shown, stops, seq: apiSeq(revisions) });
 
 /** Handler of a write. */
 export function setExposure(params: { stops: number; seq: number }) {
   const why = apiSeqReason(revisions, params.seq);
-  if (why) {
-    const what = why.reason === 'other' ? `another ${why.key} is open` : 'the photo has changed';
-    throw createApiConflict(revisions, why, `${what}; read it again before you edit`, { ...shown });
-  }
+  if (why)
+    throw createApiConflict(why, `${textOf(why)}; read it again before you edit`, { ...shown });
   stops = params.stops; // no `await` between the check and the change
   return { stops, seq: changed() };
 }
+
+export function registerEdits(registry: ApiHandlerRegistry): void {
+  registerApiHandler(registry, 'exposure.get', getExposure);
+  // the cast holds because the router has `checkParams: true`: other params never get here
+  registerApiHandler(registry, 'exposure.set', (params) =>
+    setExposure(params as { stops: number; seq: number }),
+  );
+}
+```
+
+In the main process, `checkParams` makes the router refuse a write without a `seq` or with a wrong
+type before it reaches the handler, so that the handler can cast its params:
+
+```ts
+const router = createApiRouter<'photo'>({
+  methods: METHODS,
+  checkParams: true,
+  policy,
+  callWindow,
+});
 ```
 
 - `apiSeqReason` answers null for the present `seq`, else `{ reason }`: `other` (with `key`, the
   outermost key that differs), `edited` (the same subject, changed or opened again), `notThisRun`
-  (from before the page was loaded, or never given out) or `tooOld` (more than 200 changes of subject
-  ago).
-- The `data` of the error holds `reason`, `key` for `other`, the present `seq` and the fields you
-  add. Yours cannot replace these three.
+  (from before the page was loaded, from another running app, or never given out) or `tooOld` (more
+  than 200 changes of subject ago).
+- The numbers start at a random place, so that two instances of the app do not share them. This is
+  not a guarantee: if both start in the same tenth of a second, their numbers can overlap by chance
+  (once in some 500,000 starts for every number given out), and a `seq` of the other one is then not
+  `notThisRun`.
+- The `data` of the error holds `reason`, `key` for `other` and the fields you add. Yours cannot
+  replace these two. The present `seq` is not in it, and we advise against adding it: the AI could
+  send the write again with that number without having read what has changed. Let the message ask it
+  to read again.
 - **Check and change in one go.** If the handler waits for something between `apiSeqReason` and the
   change, the user can switch in that time. Do the slow work first, then check, then change.
 - A read that waits for an edit (`afterSeq`) can treat the reasons differently, for example go on

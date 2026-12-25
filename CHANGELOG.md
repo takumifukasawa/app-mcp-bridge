@@ -7,6 +7,10 @@ Status 0.x: any release may break compatibility.
 - `./contract`: the precondition of a write: `createApiRevisions`, `bumpApiRevision`, `apiSeq`,
   `apiSeqReason` and `createApiConflict`. The app counts revisions of what is open, and refuses a
   write that was meant for another document or an older state with the new error code `conflict`.
+  The numbers of two instances started together differ, except by chance.
+- `./contract`: `API_BASE_ERROR_CODES` and `ApiBaseErrorCode` have the new code `conflict`. A type or
+  a `switch` of your own that has to name every code (such as `Record<ApiBaseErrorCode, string>`)
+  needs it too; nothing else changes for an app that does not use it.
 - `./contract`: `apiParamProblems` checks params against the method's schema and gives all problems
   with their places. `unsupportedParamKeywords` names the keywords of a schema it does not check.
 - `./host`: `createApiRouter` with `checkParams: true` refuses wrong params with `invalid` before a

@@ -4,7 +4,7 @@
  * Which subject each seq belongs to is kept, so that the refusal can name the right reason.
  */
 import { createApiError, type ApiError } from './contract.js';
-import { newSeqBase } from './seq.js';
+import { newSeqBase, SEQ_SPAN } from './seq.js';
 
 /** What the numbers are about, by the keys given, such as `{ photo: path, layer: id }`. */
 export type ApiSubject<Key extends string> = Readonly<Record<Key, string | null>>;
@@ -15,6 +15,10 @@ export type ApiSubject<Key extends string> = Readonly<Record<Key, string | null>
  * - `edited`: the same subject, changed or opened again.
  * - `notThisRun`: from before the page was loaded, or never given out.
  * - `tooOld`: which subject it was about is no longer known.
+ *
+ * A seq of another app, or of another page of this one, is `notThisRun`, but not with certainty: of
+ * two that start in the same 100 ms, the numbers overlap by chance once in some 500,000 starts for
+ * every number given out. Such a seq reads as `edited` or `other`, or even as the present one.
  */
 export type ApiSeqReason<Key extends string> =
   | { readonly reason: 'other'; readonly key: Key }
@@ -34,11 +38,17 @@ export type ApiRevisions<Key extends string> = {
   readonly history: Shown[];
 };
 
+/**
+ * Two apps that start at the same moment would count from the same number, and a write meant for one
+ * would pass in the other. Below half of the span: the edits of a session stay in the epoch.
+ */
+const randomSeqBase = (): number => newSeqBase() + Math.floor((Math.random() * SEQ_SPAN) / 2);
+
 /** `keys`: from the outermost in. `base`: only for tests. */
 export function createApiRevisions<Key extends string>(
   keys: readonly Key[],
   subject: ApiSubject<NoInfer<Key>>,
-  base: number = newSeqBase(),
+  base: number = randomSeqBase(),
 ): ApiRevisions<Key> {
   const first = base + 1;
   const order = [...keys];
@@ -87,16 +97,16 @@ export function apiSeqReason<Key extends string>(
 }
 
 /**
- * The refusal of a write. Its `data` holds `reason`, `key` (only for `other`) and the present `seq`;
- * `data` adds the app's own fields, which cannot replace these three.
+ * The refusal of a write. Its `data` holds `reason` and `key` (only for `other`); `data` adds the
+ * app's own fields, which cannot replace these two. The present seq is left out: with it a client
+ * could repeat the write without having read anything. `message` should ask it to read again.
  */
 export function createApiConflict<Key extends string>(
-  r: ApiRevisions<Key>,
-  why: ApiSeqReason<NoInfer<Key>>,
+  why: ApiSeqReason<Key>,
   message: string,
   data?: Readonly<Record<string, unknown>>,
 ): ApiError<'conflict'> {
-  const all: Record<string, unknown> = { ...data, reason: why.reason, seq: r.seq };
+  const all: Record<string, unknown> = { ...data, reason: why.reason };
   // an app's `key` beside another reason would read as the key of that reason
   delete all['key'];
   if (why.reason === 'other') all['key'] = why.key;

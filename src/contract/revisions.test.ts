@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API_BASE_ERROR_CODES, rpcCodeFor, toApiErrorBody } from './contract.js';
 import {
   apiSeq,
@@ -7,7 +7,7 @@ import {
   createApiConflict,
   createApiRevisions,
 } from './revisions.js';
-import { SEQ_SPAN, seqEpoch } from './seq.js';
+import { afterSeqState, newSeqBase, SEQ_SPAN, seqEpoch } from './seq.js';
 
 const BASE = 5 * SEQ_SPAN;
 const at = (photo: string | null, layer: string | null = 'main') => ({ photo, layer });
@@ -57,12 +57,6 @@ describe('revisions of a subject', () => {
       expect(apiSeqReason(r, seq), String(seq)).toEqual({ reason: 'notThisRun' });
   });
 
-  it('starts at the base of the page session', () => {
-    const r = createApiRevisions(['doc'], { doc: null });
-    expect(seqEpoch(apiSeq(r))).toBeGreaterThan(0);
-    expect(apiSeq(r) % SEQ_SPAN).toBe(1);
-  });
-
   it('keeps its own copy of the subject', () => {
     const subject = { photo: 'a', layer: 'main' };
     const r = createApiRevisions(['photo', 'layer'], subject, BASE);
@@ -73,30 +67,62 @@ describe('revisions of a subject', () => {
   });
 });
 
+describe('the first number', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+  const startWith = (random: number) => {
+    vi.spyOn(Math, 'random').mockReturnValue(random);
+    return createApiRevisions(['doc'], { doc: 'a' });
+  };
+
+  it('two apps that start at the same time do not take the seq of each other', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-25T00:00:00Z') });
+    const [one, two] = [startWith(0.25), startWith(0.75)];
+    for (const r of [one, two]) for (let i = 0; i < 1000; i++) bumpApiRevision(r, { doc: 'a' });
+    expect(apiSeq(one)).not.toBe(apiSeq(two));
+    expect(apiSeqReason(two, apiSeq(one))).toEqual({ reason: 'notThisRun' });
+    expect(apiSeqReason(one, apiSeq(two))).toEqual({ reason: 'notThisRun' });
+  });
+
+  it('stays in the epoch of the start, with room for half a million edits', () => {
+    vi.useFakeTimers({ now: new Date('2036-01-01T00:00:00Z') });
+    const base = newSeqBase();
+    const [low, high] = [apiSeq(startWith(0)), apiSeq(startWith(1 - Number.EPSILON))];
+    expect(low).toBe(base + 1);
+    expect(high).toBe(base + SEQ_SPAN / 2);
+    expect(Number.isSafeInteger(high + SEQ_SPAN / 2)).toBe(true);
+    expect(seqEpoch(high + SEQ_SPAN / 2 - 1)).toBe(seqEpoch(base));
+    vi.advanceTimersByTime(100); // a page loaded later, with the lowest number
+    expect(afterSeqState(high, apiSeq(startWith(0)))).toBe('stale');
+  });
+});
+
 describe('the conflict error', () => {
-  it('is flat: reason, key and the present seq beside the fields of the app', () => {
+  it('is flat: reason and key beside the fields of the app, without the present seq', () => {
     const r = revisions('a');
     const seen = apiSeq(r);
-    const seq = bumpApiRevision(r, at('b'));
+    bumpApiRevision(r, at('b'));
     const why = apiSeqReason(r, seen)!;
-    expect(toApiErrorBody(createApiConflict(r, why, 'look again', { fileName: 'b.jpg' }))).toEqual({
+    expect(toApiErrorBody(createApiConflict(why, 'look again', { fileName: 'b.jpg' }))).toEqual({
       code: 'conflict',
       message: 'look again',
-      data: { reason: 'other', key: 'photo', seq, fileName: 'b.jpg' },
+      data: { reason: 'other', key: 'photo', fileName: 'b.jpg' },
     });
   });
 
-  it('the fields of the app cannot replace reason, key or seq', () => {
-    const r = revisions('a');
+  it('the fields of the app cannot replace reason or key', () => {
     const mine = { reason: 'x', key: 'x', seq: 1 };
-    const seq = apiSeq(r);
-    expect(createApiConflict(r, { reason: 'edited' }, 'm', mine).apiError.data).toEqual({
+    expect(createApiConflict({ reason: 'edited' }, 'm', mine).apiError.data).toEqual({
       reason: 'edited',
-      seq,
+      seq: 1,
     });
-    expect(
-      createApiConflict(r, { reason: 'other', key: 'layer' }, 'm', mine).apiError.data,
-    ).toEqual({ reason: 'other', key: 'layer', seq });
+    expect(createApiConflict({ reason: 'other', key: 'layer' }, 'm', mine).apiError.data).toEqual({
+      reason: 'other',
+      key: 'layer',
+      seq: 1,
+    });
     expect(mine).toEqual({ reason: 'x', key: 'x', seq: 1 });
   });
 

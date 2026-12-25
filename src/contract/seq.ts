@@ -6,7 +6,7 @@
  * is the page's boot time in 100 ms steps (`newSeqBase`). A reload starts a new, higher epoch, so a
  * `seq` of the old page is never satisfied by (nor satisfies) a revision of the new document:
  * `afterSeqState` tells `stale` instead of leaving the caller to time out. Base 0 (tests, no
- * epoch) keeps small numbers.
+ * epoch) keeps small numbers. `createApiRevisions` starts at a random place in the epoch.
  */
 
 /** Revisions per epoch (2^20); epoch * span stays below 2^53 for ~27 years from `SEQ_EPOCH_ORIGIN`. */

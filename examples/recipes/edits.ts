@@ -5,7 +5,9 @@ import {
   bumpApiRevision,
   createApiConflict,
   createApiRevisions,
+  type ApiSeqReason,
 } from 'app-mcp-bridge/contract';
+import { registerApiHandler, type ApiHandlerRegistry } from 'app-mcp-bridge/window';
 
 const shown = { photo: 'a.jpg', layer: 'main' }; // stands for the app's own state
 let stops = 0;
@@ -21,16 +23,36 @@ export function openPhoto(photo: string): void {
   changed();
 }
 
+/** What the AI is told, by reason. */
+function textOf(why: ApiSeqReason<'photo' | 'layer'>): string {
+  switch (why.reason) {
+    case 'other':
+      return `another ${why.key} is open`;
+    case 'edited':
+      return 'the photo has changed since you read it';
+    case 'notThisRun':
+      return 'this seq is not from this run of the app';
+    case 'tooOld':
+      return 'this seq is too old to tell what it was about';
+  }
+}
+
 /** Handler of a read: the client gets the seq to send with its next write. */
 export const getExposure = () => ({ ...shown, stops, seq: apiSeq(revisions) });
 
 /** Handler of a write. */
 export function setExposure(params: { stops: number; seq: number }) {
   const why = apiSeqReason(revisions, params.seq);
-  if (why) {
-    const what = why.reason === 'other' ? `another ${why.key} is open` : 'the photo has changed';
-    throw createApiConflict(revisions, why, `${what}; read it again before you edit`, { ...shown });
-  }
+  if (why)
+    throw createApiConflict(why, `${textOf(why)}; read it again before you edit`, { ...shown });
   stops = params.stops; // no `await` between the check and the change
   return { stops, seq: changed() };
+}
+
+export function registerEdits(registry: ApiHandlerRegistry): void {
+  registerApiHandler(registry, 'exposure.get', getExposure);
+  // the cast holds because the router has `checkParams: true`: other params never get here
+  registerApiHandler(registry, 'exposure.set', (params) =>
+    setExposure(params as { stops: number; seq: number }),
+  );
 }
