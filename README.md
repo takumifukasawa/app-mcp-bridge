@@ -326,7 +326,10 @@ process.on('exit', () => closeEndpointSwitchSync(endpoint));
   later.
 - `apiEndpointEnabledBySetting`: the app's environment variable (`0` off, `1` on) and switch come
   before the setting. A test run follows the setting only with a discovery folder of its own
-  (`env.dir`). A dev run does not turn it on.
+  (`env.dir`). A dev run does not turn it on. Pass `[]` instead of `process.argv` when no command
+  line switch should turn it on.
+- `removeApiLeftovers` removes the discovery file of a process that has ended, and of one that still
+  runs when nothing accepts connections at the socket the file names. A busy app still accepts them.
 
 ### Writing only to what the client has seen
 
