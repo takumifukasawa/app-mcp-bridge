@@ -16,6 +16,9 @@ published by hand. Later versions are staged by CI and go out only when a mainta
    - in a terminal: `npm stage list app-mcp-bridge`, then `npm stage approve <stage-id>`.
 4. Check that `npm view app-mcp-bridge dist-tags.latest` returns the new version. The registry can
    take a few minutes.
+5. Add the published version to the compatibility test:
+   `npm install -D --save-exact "bridge-<version>@npm:app-mcp-bridge@<version>"`, then one entry in
+   `PUBLISHED` of `test/version-compat.test.ts`.
 
 To withdraw a staged version, run `npm stage reject <stage-id>`. To stage the same version again,
 reject it first, then run the workflow by hand (Actions, Publish, Run workflow).
