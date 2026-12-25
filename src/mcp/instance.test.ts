@@ -160,6 +160,16 @@ describe('chooseInstance', () => {
     });
   });
 
+  it('a label is shown on one line, cut, and never breaks out of its quotes', () => {
+    const shown = (label: string) => describeInstances([inst(1, { label })]);
+    const line = (label: string) => `  pid 1  dev${label}  worktree -  project /proj/1`;
+    expect(shown('left screen')).toBe(line('  "left screen"'));
+    expect(shown(' a\n  pid 2\u2028\u202e\u0000b\t')).toBe(line('  "a pid 2 b"'));
+    expect(shown('a"  pid 2')).toBe(line('  "a\\" pid 2"'));
+    expect(shown('\u{1f4f7}'.repeat(61))).toBe(line(`  "${'\u{1f4f7}'.repeat(60)}…"`));
+    expect(shown(' \n')).toBe(line(''));
+  });
+
   it('the list shows both roots of an app that gives them', () => {
     expect(describeInstances([inst(1), inst(2, { worktreeRoot: '/work/b' })])).toBe(
       '  pid 1  dev  worktree -  project /proj/1\n  pid 2  dev  worktree /work/b  project /proj/2',

@@ -521,6 +521,30 @@ With one instance running, the server uses it. With several, it picks the one wh
 `worktreeRoot` contains the working directory of the server, if the app gives those in `describe`.
 Otherwise it lists the instances and stops; choose one with `--instance <pid>` in `args`.
 
+#### Letting the AI client choose
+
+With `chooseTool: true` in the `app` of `runCli`, the server has one more tool, `choose_app`. A call
+that is refused because several instances run lists them, and the client calls `choose_app` with
+`instance`, the pid of one of them.
+
+- The tool is always listed, but refused where there is nothing to choose: with `--instance`, when
+  the folder tells the instances apart, and when only one runs. After a first choice it can always
+  be changed.
+- When the chosen instance quits, reads and writes are refused until the client chooses again, even
+  if only one other is left. An instance that closed and reopened its endpoint counts as another one.
+- A call that is running when another instance is chosen ends with `connectionLost`. It is never sent
+  to the instance chosen then.
+- The choice belongs to the process of the MCP server. Conversations that share the process share the
+  choice, so one can switch the instance under another. Without a choice, the only instance that runs
+  is used, also after another one quit. Use `chooseTool` in an app whose writes carry a `seq` that
+  says what the client has read, and that refuses a write with an old one.
+- A connection of your own needs `chooseApp` for this, and `pin` so that a request does not move to
+  an instance chosen after it began (`McpConnection`).
+
+`describe` can return a `label`, a text shown in the list. It is written once, when the endpoint
+opens: do not put in a value that changes, such as the name of the open file, nor the path of a
+folder.
+
 ## Development
 
 ```sh

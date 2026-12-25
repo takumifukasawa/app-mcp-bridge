@@ -14,6 +14,16 @@ import {
   isRpcError,
   type RpcClient,
 } from './client.js';
+import {
+  chooseApp,
+  connectToChosen,
+  createAppChoice,
+  cutOffError,
+  epochOf,
+  notSentError,
+  undecidedMessage,
+  type AppChoice,
+} from './choose.js';
 import { chooseInstance } from './instance.js';
 import type { McpApp, McpConnection, McpMethod } from './mcp-app.js';
 
@@ -26,10 +36,12 @@ export type Bridge = {
   client: RpcClient | null;
   /** The connect in flight: concurrent first calls share it (one socket, one hello). */
   connecting: Promise<RpcClient> | null;
+  /** Only for an app with `chooseTool`. */
+  readonly choice?: AppChoice;
 };
 
 /** What the bridge reads of the app's MCP data: which methods may be resent, what to re-read. */
-export type BridgeApp = Pick<McpApp, 'catalogue' | 'rereadMethod'>;
+export type BridgeApp = Pick<McpApp, 'catalogue' | 'rereadMethod' | 'chooseTool'>;
 
 export function createBridge(opts: {
   identity: ApiAppIdentity;
@@ -46,6 +58,7 @@ export function createBridge(opts: {
     dir: discoveryDir(opts.identity, opts.env ?? process.env),
     client: null,
     connecting: null,
+    ...(opts.app.chooseTool ? { choice: createAppChoice() } : {}),
   };
 }
 
@@ -54,14 +67,18 @@ export const liveInstances = (b: Bridge) => listApiInstances(b.identity, b.dir);
 
 /**
  * Choose an instance and connect. An instance whose socket does not answer (a crashed app whose
- * pid was reused, a file left behind) is skipped and the next matching one is tried.
+ * pid was reused, a file left behind) is skipped and the next matching one is tried. An app the
+ * client chose is the only one tried.
  */
 async function connectChosen(b: Bridge): Promise<RpcClient> {
+  if (b.choice?.chosen) return connectToChosen(b, b.choice.chosen);
   const failed: string[] = [];
   let rest = liveInstances(b);
   for (;;) {
     const choice = chooseInstance(b.identity, rest, { cwd: b.cwd, instance: b.instance });
     if (!choice.ok) {
+      if (b.choice && b.instance === undefined && rest.length > 0)
+        throw createRpcError('noInstance', [undecidedMessage(b, rest), ...failed].join('\n'));
       throw createRpcError(
         'noInstance',
         failed.length > 0
@@ -84,13 +101,19 @@ async function connectChosen(b: Bridge): Promise<RpcClient> {
 function ensure(b: Bridge): Promise<RpcClient> {
   if (b.client && !b.client.closed) return Promise.resolve(b.client);
   if (b.connecting) return b.connecting;
+  const epoch = epochOf(b);
   const p = connectChosen(b).then(
     (c) => {
+      if (epoch !== epochOf(b)) {
+        closeRpc(c);
+        throw notSentError();
+      }
       b.client = c;
       b.connecting = null;
       return c;
     },
     (e) => {
+      if (epoch !== epochOf(b)) throw notSentError();
       b.connecting = null;
       throw e;
     },
@@ -99,9 +122,17 @@ function ensure(b: Bridge): Promise<RpcClient> {
   return p;
 }
 
-/** The hello of the chosen app (connects when needed). */
-export async function bridgeHello(b: Bridge): Promise<ApiHello> {
+/** `ensure` for a request that began at `epoch`: rejects once another app was chosen. */
+async function ensureAt(b: Bridge, epoch: number): Promise<RpcClient> {
+  if (epoch !== epochOf(b)) throw notSentError();
   const c = await ensure(b);
+  if (epoch !== epochOf(b)) throw notSentError();
+  return c;
+}
+
+/** The hello of the chosen app (connects when needed). */
+export async function bridgeHello(b: Bridge, epoch = epochOf(b)): Promise<ApiHello> {
+  const c = await ensureAt(b, epoch);
   return c.hello!;
 }
 
@@ -125,22 +156,30 @@ const maybeRan = (app: BridgeApp, method: string) =>
 /**
  * A call. When the connection died it reconnects within the call and resends only if the request
  * was never written (`notSent`) or the method is read-only; otherwise a call that may have run
- * fails instead of running twice.
+ * fails instead of running twice. A call never moves on to an app chosen after `epoch`.
  */
-export async function bridgeCall(b: Bridge, method: string, params?: unknown): Promise<unknown> {
-  let c = await ensure(b);
+export async function bridgeCall(
+  b: Bridge,
+  method: string,
+  params?: unknown,
+  epoch = epochOf(b),
+): Promise<unknown> {
+  let c = await ensureAt(b, epoch);
   try {
     return await callRpc(c, method, params);
   } catch (e) {
     if (!c.closed) throw e; // an app error: not a connection problem
+    if (epoch !== epochOf(b)) throw cutOffError(method);
     b.client = null;
     const notSent = isRpcError(e) && e.code === 'notSent';
     if (!notSent && !isReadOnlyMethod(b.app.catalogue, method)) throw maybeRan(b.app, method);
     try {
-      c = await ensure(b);
+      c = await ensureAt(b, epoch);
       return await callRpc(c, method, params);
     } catch (e2) {
+      if (epoch !== epochOf(b)) throw c.closed ? cutOffError(method) : e2;
       if (c.closed) b.client = null;
+      if (b.choice?.chosen && isRpcError(e2) && e2.code === 'noInstance') throw e2;
       if (isRpcError(e2) && (e2.code === 'noInstance' || c.closed)) {
         throw createRpcError(e2.code, `${e2.message}\n${recover(b.identity)}`, e2.data);
       }
@@ -160,4 +199,16 @@ export const bridgeConnection = (b: Bridge): McpConnection => ({
   hello: () => bridgeHello(b),
   call: (method, params) => bridgeCall(b, method, params),
   close: () => closeBridge(b),
+  ...(b.choice ? choosing(b, b.choice) : {}),
+});
+
+const choosing = (b: Bridge, choice: AppChoice): Pick<McpConnection, 'chooseApp' | 'pin'> => ({
+  chooseApp: (pid) => chooseApp(b, choice, pid, () => ensure(b)),
+  pin: () => {
+    const epoch = epochOf(b);
+    return {
+      hello: () => bridgeHello(b, epoch),
+      call: (method, params) => bridgeCall(b, method, params, epoch),
+    };
+  },
 });

@@ -1,5 +1,5 @@
 /** `app-mcp-bridge/mcp`: the MCP server of an app, run by the AI client as its own process. */
-export type { McpApp, McpConnection, McpMethod } from './mcp-app.js';
+export type { ChooseOutcome, McpApp, McpConnection, McpMethod } from './mcp-app.js';
 
 // the whole command line over the app's local socket
 export { runCli, type CliApp } from './run-cli.js';

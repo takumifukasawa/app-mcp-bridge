@@ -13,6 +13,11 @@ Status 0.x: any release may break compatibility.
   handler gets them, and throws at the start when a schema has a keyword it cannot check. Without it
   nothing changes: only unknown names are refused.
 - README: an example of a mark that shows the user when an AI app is at work.
+- `./mcp`: `McpApp.chooseTool` adds the tool `choose_app`: with several instances running, the AI
+  client chooses the one its calls go to. When that one quits, calls are refused until the client
+  chooses again. Without `chooseTool` nothing changes.
+- `./mcp`: `McpConnection` has two optional functions for it, `chooseApp` and `pin`.
+- `./host`: an app can give its instance a `label` in `describe`; the list of instances shows it.
 
 ## 0.1.2
 

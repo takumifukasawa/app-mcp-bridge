@@ -92,6 +92,16 @@ it('leaves the roots out for an app that has none', async () => {
   ]);
 });
 
+it('writes the label an app gives', async () => {
+  const { inst } = await open(ONE_WINDOW_APP, {
+    appVersion: '1.0.0',
+    apiVersion: 1,
+    mode: 'packaged',
+    label: 'left screen',
+  });
+  expect(inst.label).toBe('left screen');
+});
+
 it('closed while it is opening: resolves when nothing listens any more', async () => {
   const log: string[] = [];
   const opening = openApiEndpoint({

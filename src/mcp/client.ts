@@ -15,6 +15,8 @@ export type RpcClient = {
   next: number;
   closed: boolean;
   hello: ApiHello | null;
+  /** Whose socket it is, once authenticated. */
+  instance?: ApiInstance;
 };
 
 function onData(c: RpcClient, chunks: { buf: string }, text: string): void {
@@ -87,6 +89,7 @@ export async function connectInstance(inst: ApiInstance, helloMethod: string): P
   const c = await openRpc(inst.socket);
   try {
     c.hello = (await callRpc(c, helloMethod, { token: inst.token })) as ApiHello;
+    c.instance = inst;
   } catch (e) {
     closeRpc(c);
     throw e;
