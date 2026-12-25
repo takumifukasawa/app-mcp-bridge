@@ -18,7 +18,7 @@ AI client --stdio--> MCP server --local socket--> app: main process --IPC--> app
 
 | Import                    | Where it runs            | What it holds                                                                 |
 | ------------------------- | ------------------------ | ----------------------------------------------------------------------------- |
-| `app-mcp-bridge/contract` | anywhere (no Node, DOM)  | the types of a method and a call, error codes, `afterSeq` helpers             |
+| `app-mcp-bridge/contract` | anywhere (no Node, DOM)  | the types of a method and a call, error codes, revisions, param checks        |
 | `app-mcp-bridge/host`     | the app's main process   | router, window bridge, endpoint, discovery file, call log                     |
 | `app-mcp-bridge/window`   | a window of the app      | the registry of the window's handlers                                         |
 | `app-mcp-bridge/mcp`      | the MCP server's process | the command line, the MCP server, the client of the socket (uses the MCP SDK) |
@@ -80,7 +80,9 @@ What it does not protect against:
   allows. There is no permission per client and no question to the user; the AI client may ask. Text
   the AI reads can mislead it, so do not offer a method whose misuse you cannot accept.
 - **Bad arguments.** The router rejects unknown parameter names when the schema says
-  `additionalProperties: false`. It does not validate values: each handler must.
+  `additionalProperties: false`. It validates values only with `checkParams`
+  ([below](#checking-params-against-the-schema)); without it each handler must. What a schema does
+  not say, such as which files may be written, is always the handler's to check.
 - **Wrong declarations.** The policy and the annotations trust `traits`.
 
 ## Example: an app with one window
@@ -325,6 +327,169 @@ process.on('exit', () => closeEndpointSwitchSync(endpoint));
 - `apiEndpointEnabledBySetting`: the app's environment variable (`0` off, `1` on) and switch come
   before the setting. A test run follows the setting only with a discovery folder of its own
   (`env.dir`). A dev run does not turn it on.
+
+### Writing only to what the client has seen
+
+Between a read and a write of the AI, the user may open another document or edit this one. With
+revisions, every answer carries a `seq`, a write sends the last one back, and the app refuses with
+the error code `conflict` when it is not the present one.
+
+```ts
+// edits.ts, in the window: an edit is only taken for the photo and the state the client has seen
+import {
+  apiSeq,
+  apiSeqReason,
+  bumpApiRevision,
+  createApiConflict,
+  createApiRevisions,
+} from 'app-mcp-bridge/contract';
+
+const shown = { photo: 'a.jpg', layer: 'main' }; // stands for the app's own state
+let stops = 0;
+
+const revisions = createApiRevisions(['photo', 'layer'], shown); // from the outermost in
+
+/** The app calls this after every change, the user's and the client's. */
+export const changed = (): number => bumpApiRevision(revisions, shown);
+
+/** The user opens another photo. */
+export function openPhoto(photo: string): void {
+  shown.photo = photo;
+  changed();
+}
+
+/** Handler of a read: the client gets the seq to send with its next write. */
+export const getExposure = () => ({ ...shown, stops, seq: apiSeq(revisions) });
+
+/** Handler of a write. */
+export function setExposure(params: { stops: number; seq: number }) {
+  const why = apiSeqReason(revisions, params.seq);
+  if (why) {
+    const what = why.reason === 'other' ? `another ${why.key} is open` : 'the photo has changed';
+    throw createApiConflict(revisions, why, `${what}; read it again before you edit`, { ...shown });
+  }
+  stops = params.stops; // no `await` between the check and the change
+  return { stops, seq: changed() };
+}
+```
+
+- `apiSeqReason` answers null for the present `seq`, else `{ reason }`: `other` (with `key`, the
+  outermost key that differs), `edited` (the same subject, changed or opened again), `notThisRun`
+  (from before the page was loaded, or never given out) or `tooOld` (more than 200 changes of subject
+  ago).
+- The `data` of the error holds `reason`, `key` for `other`, the present `seq` and the fields you
+  add. Yours cannot replace these three.
+- **Check and change in one go.** If the handler waits for something between `apiSeqReason` and the
+  change, the user can switch in that time. Do the slow work first, then check, then change.
+- A read that waits for an edit (`afterSeq`) can treat the reasons differently, for example go on
+  after `edited` and refuse after `other`.
+
+### Checking params against the schema
+
+By default the router refuses only unknown names, and each handler checks its values. With
+`checkParams: true`, `createApiRouter` checks the `params` of every call against the method's schema
+and refuses a wrong one with `invalid` before a handler gets it. `data.path` is the place of the
+first problem and `data.paramProblems` lists all of them, each with `path` and `message`; of more
+than 100 it lists the first 100 and says that there are more.
+
+A handler that has other reasons to refuse first, or limits that depend on what is open, calls
+`apiParamProblems` itself:
+
+```ts
+// crop.ts, in the window: a handler that checks its params itself, beside its own rules
+import { apiParamProblems, createApiError, type ApiMethodSpec } from 'app-mcp-bridge/contract';
+
+export const CROP_SET: ApiMethodSpec<'photo'> = {
+  name: 'crop.set',
+  target: 'photo',
+  traits: { access: 'write', undo: 'app', effects: [] },
+  summary: 'Crop the open photo to a width in pixels. One undo step.',
+  params: {
+    type: 'object',
+    required: ['width'],
+    properties: { width: { type: 'integer', minimum: 1 } },
+    additionalProperties: false,
+  },
+  result: { type: 'object' },
+};
+
+export const photo = { width: 4000, dragging: false }; // stands for the app's own state
+
+export function setCrop(params: unknown) {
+  if (photo.dragging) throw createApiError('busy', 'the user is dragging the crop'); // comes first
+  const problems = apiParamProblems(CROP_SET, params);
+  const { width } = (params ?? {}) as { width: number }; // a number only without problems
+  if (problems.length === 0 && width > photo.width)
+    problems.push({ path: ['width'], message: `width must be at most ${photo.width}, the photo` });
+  if (problems[0])
+    throw createApiError('invalid', problems[0].message, {
+      path: problems[0].path,
+      paramProblems: problems,
+    });
+  return { width };
+}
+```
+
+- Checked: `type`, `enum`, `const`, `required`, `properties`, `additionalProperties`,
+  `minProperties`, `items`, `minItems`, `maxItems`, `minLength`, `maxLength`, `minimum`, `maximum`,
+  `exclusiveMinimum`, `exclusiveMaximum`, `oneOf` and `anyOf`.
+- Notes that are not checked: `description`, `title`, `default`, `examples`, `format`, `$comment`.
+- Any other keyword makes `createApiRouter` throw when `checkParams` is on, instead of being skipped
+  in silence. `unsupportedParamKeywords` names them, for example in a test of your catalogue.
+- A call without params is checked as `{}`; the handler gets what was sent. Results are not checked.
+
+### Showing the user that an AI app is connected
+
+The package has no state for this; what the app already gets is enough. The answer of
+`setEndpointSwitch` tells whether the endpoint listens, and every call goes through `dispatch`.
+
+```ts
+// mark.ts, in the main process: a mark that tells the user whether an AI app can connect or is at work
+export type AiMark = 'off' | 'open' | 'active';
+
+const ACTIVE_MS = 3000; // how long after a call the mark still says `active`
+
+export function createAiMark(show: (mark: AiMark) => void) {
+  let listening = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const rest = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    show(listening ? 'open' : 'off');
+  };
+  return {
+    /** With `listening` of what `setEndpointSwitch` answers. */
+    setListening: (on: boolean): void => {
+      listening = on;
+      if (!on || timer === undefined) rest();
+    },
+    /** At the start of every `dispatch`. */
+    called: (): void => {
+      if (!listening) return;
+      if (timer === undefined) show('active');
+      clearTimeout(timer);
+      timer = setTimeout(rest, ACTIVE_MS);
+    },
+  };
+}
+```
+
+```ts
+const mark = createAiMark((m) => win?.webContents.send('ai-mark', m));
+
+// in the options of the endpoint
+dispatch: (method, params) => {
+  mark.called();
+  return routeApiCall(router, method, params);
+},
+
+// where the setting is applied
+const { listening } = await setEndpointSwitch(endpoint, on);
+mark.setListening(listening);
+```
+
+Do not count `hello`. An MCP client also causes one whenever it reads the list of tools, so the mark
+would say that the AI is at work when nobody has asked it anything.
 
 ### Claude Desktop
 
