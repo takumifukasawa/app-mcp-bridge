@@ -7,6 +7,12 @@ Status 0.x: any release may break compatibility.
 - `./contract`: the precondition of a write: `createApiRevisions`, `bumpApiRevision`, `apiSeq`,
   `apiSeqReason` and `createApiConflict`. The app counts revisions of what is open, and refuses a
   write that was meant for another document or an older state with the new error code `conflict`.
+- `./contract`: `apiParamProblems` checks params against the method's schema and gives all problems
+  with their places. `unsupportedParamKeywords` names the keywords of a schema it does not check.
+- `./host`: `createApiRouter` with `checkParams: true` refuses wrong params with `invalid` before a
+  handler gets them, and throws at the start when a schema has a keyword it cannot check. Without it
+  nothing changes: only unknown names are refused.
+- README: an example of a mark that shows the user when an AI app is at work.
 
 ## 0.1.2
 

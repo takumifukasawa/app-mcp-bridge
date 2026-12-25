@@ -24,6 +24,7 @@ export {
   type ApiReply,
   type JsonSchema,
 } from './contract.js';
+export { apiParamProblems, unsupportedParamKeywords, type ApiParamProblem } from './params.js';
 export {
   apiSeq,
   apiSeqReason,

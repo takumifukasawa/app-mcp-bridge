@@ -12,6 +12,7 @@ import {
   type ApiHello,
   type ApiMethodSpec,
 } from '../contract/contract.js';
+import { apiParamProblems, unsupportedParamKeywords } from '../contract/params.js';
 import type { ApiAppIdentity } from './identity.js';
 
 export type MainApiHandler = (params: unknown) => unknown;
@@ -66,6 +67,13 @@ export type ApiRouterDeps<Role extends string, Effect extends string = string> =
   policy?: ApiMethodPolicy<NoInfer<Effect>>;
   /** The app's wording of a refusal (default: a plain one). */
   refusalText?: MethodRefusalText;
+  /**
+   * Check the params of every call against the method's schema and refuse a wrong one with
+   * `invalid`, before it reaches a handler. A schema with a keyword that is not checked
+   * (`unsupportedParamKeywords`) then throws at `createApiRouter`. Default: only unknown names are
+   * refused.
+   */
+  checkParams?: boolean;
   callWindow: (role: Role, method: string, params: unknown, timeoutMs?: number) => Promise<unknown>;
 };
 
@@ -75,18 +83,31 @@ export type ApiRouter<Role extends string> = {
   readonly callWindow: ApiRouterDeps<Role>['callWindow'];
   readonly policy: ApiMethodPolicy;
   readonly refusalText: MethodRefusalText;
+  readonly checkParams?: boolean;
 };
 
 export function createApiRouter<Role extends string, Effect extends string = string>(
   deps: ApiRouterDeps<Role, Effect>,
 ): ApiRouter<Role> {
+  const table = methodTable(deps.methods);
+  if (deps.checkParams) assertCheckable(deps.methods);
   return {
-    table: methodTable(deps.methods),
+    table,
     main: new Map(),
     callWindow: deps.callWindow,
     policy: deps.policy ?? DEFAULT_API_METHOD_POLICY,
     refusalText: deps.refusalText ?? DEFAULT_REFUSAL_TEXT,
+    checkParams: deps.checkParams ?? false,
   };
+}
+
+function assertCheckable(methods: readonly Pick<ApiMethodSpec, 'name' | 'params'>[]): void {
+  const bad = methods.flatMap((m) => {
+    const places = unsupportedParamKeywords(m);
+    return places.length > 0 ? [`${m.name} (${places.join(', ')})`] : [];
+  });
+  if (bad.length > 0)
+    throw new Error(`checkParams cannot check these keywords of params schemas: ${bad.join('; ')}`);
 }
 
 /** Register the handler of a `target: 'main'` method of the catalogue. */
@@ -119,6 +140,15 @@ export function unknownParamKey(
   return Object.keys(params).find((k) => !Object.hasOwn(known, k)) ?? null;
 }
 
+function refuseParamProblems(spec: Pick<ApiMethodSpec, 'params'>, params: unknown): void {
+  const problems = apiParamProblems(spec, params);
+  const first = problems[0];
+  if (!first) return;
+  const more = problems.length > 1 ? ' (`paramProblems` lists more)' : '';
+  const data = { path: first.path, paramProblems: problems };
+  throw createApiError('invalid', `${first.message}${more}`, data);
+}
+
 /** Run one public method where its route says; rejects with ApiErrors. */
 export async function routeApiCall<Role extends string>(
   r: ApiRouter<Role>,
@@ -127,8 +157,13 @@ export async function routeApiCall<Role extends string>(
 ): Promise<unknown> {
   const spec = r.table.get(method);
   if (!spec) throw createApiError('unknownMethod', `unknown method ${method}`);
-  const extra = unknownParamKey(spec, params);
-  if (extra !== null) throw createApiError('invalid', `unknown param ${extra}`, { path: [extra] });
+  if (r.checkParams) {
+    refuseParamProblems(spec, params);
+  } else {
+    const extra = unknownParamKey(spec, params);
+    if (extra !== null)
+      throw createApiError('invalid', `unknown param ${extra}`, { path: [extra] });
+  }
   const refused = methodRefusal(spec, r.policy, r.refusalText);
   if (refused !== null) throw createApiError('disabled', refused, { reason: refused });
   if (spec.target === API_MAIN_TARGET) {

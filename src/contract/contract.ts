@@ -69,7 +69,10 @@ export type ApiMethodTraits<Effect extends string = ApiBaseMethodEffect> =
       readonly dynamic?: true;
     };
 
-/** A JSON Schema object (descriptive: handlers validate their own params). */
+/**
+ * A JSON Schema object. Descriptive: handlers validate their own params, unless the app has them
+ * checked (`apiParamProblems`, or `checkParams` of the router).
+ */
 export type JsonSchema = { readonly [key: string]: unknown };
 
 export const API_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png'] as const;
