@@ -24,4 +24,15 @@ export {
   type ApiReply,
   type JsonSchema,
 } from './contract.js';
+export { apiParamProblems, unsupportedParamKeywords, type ApiParamProblem } from './params.js';
+export {
+  apiSeq,
+  apiSeqReason,
+  bumpApiRevision,
+  createApiConflict,
+  createApiRevisions,
+  type ApiRevisions,
+  type ApiSeqReason,
+  type ApiSubject,
+} from './revisions.js';
 export { afterSeqState, newSeqBase, SEQ_SPAN, seqEpoch } from './seq.js';

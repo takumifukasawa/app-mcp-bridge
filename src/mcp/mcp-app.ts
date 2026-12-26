@@ -26,6 +26,21 @@ export type McpApp = {
   readonly refusalHint?: (data: Readonly<Record<string, unknown>>) => string | null;
   /** A method that reads the state again, named when a write may or may not have run. */
   readonly rereadMethod?: string;
+  /**
+   * Adds the tool `choose_app`: with several instances running that no folder tells apart, the
+   * client chooses one. Needs a connection with `chooseApp` and `pin`. Give the writes a precondition (what
+   * the client has read) too: the choice holds for every conversation that shares the server.
+   */
+  readonly chooseTool?: boolean;
+};
+
+/** How a `choose_app` call ended. */
+export type ChooseOutcome = {
+  /** Whether calls go to another app now, or to none (then with a `code`). */
+  readonly changed: boolean;
+  /** The error code of a call that failed. */
+  readonly code?: string;
+  readonly text: string;
 };
 
 /** Rejects with `createRpcError` errors for the app's refusals. */
@@ -34,4 +49,14 @@ export type McpConnection = {
   hello(): Promise<ApiHello>;
   call(method: string, params?: unknown): Promise<unknown>;
   close(): void;
+  /**
+   * Make every later call go to the instance with this pid (`McpApp.chooseTool`). `instance` is
+   * what the client sent, of any type: refuse what is no pid of a running app, with the list.
+   */
+  chooseApp?(instance: unknown): Promise<ChooseOutcome>;
+  /**
+   * The connection for one request: refuses, instead of moving on, once another app is chosen.
+   * `signal` is aborted when the client no longer waits: a refusal then tells it nothing.
+   */
+  pin?(signal?: AbortSignal): Pick<McpConnection, 'hello' | 'call'>;
 };

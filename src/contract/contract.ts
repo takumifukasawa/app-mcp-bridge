@@ -12,11 +12,13 @@
 /**
  * The error codes the package itself answers with, including the transport-level ones: `parse` (not JSON), `invalidRequest` (not a JSON-RPC request),
  * `unauthorized` (no successful hello, or a wrong token) and `internal` (a handler failed in an
- * unexpected way). An app adds its own beside them (any other string).
+ * unexpected way). `conflict` is only answered by an app that uses `createApiConflict`. An app adds
+ * its own beside them (any other string).
  */
 export const API_BASE_ERROR_CODES = [
   'busy',
   'invalid',
+  'conflict',
   'disabled',
   'unknownMethod',
   'timeout',
@@ -67,7 +69,10 @@ export type ApiMethodTraits<Effect extends string = ApiBaseMethodEffect> =
       readonly dynamic?: true;
     };
 
-/** A JSON Schema object (descriptive: handlers validate their own params). */
+/**
+ * A JSON Schema object. Descriptive: handlers validate their own params, unless the app has them
+ * checked (`apiParamProblems`, or `checkParams` of the router).
+ */
 export type JsonSchema = { readonly [key: string]: unknown };
 
 export const API_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png'] as const;

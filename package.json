@@ -1,6 +1,6 @@
 {
   "name": "app-mcp-bridge",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Lets an AI client drive a running desktop app: the app declares methods, the package serves them on a local, token-protected socket and turns them into MCP tools.",
   "license": "MIT",
   "repository": {
@@ -53,6 +53,8 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^22.0.0",
+    "bridge-0.1.0": "npm:app-mcp-bridge@0.1.0",
+    "bridge-0.1.2": "npm:app-mcp-bridge@0.1.2",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
     "globals": "^17.15.0",

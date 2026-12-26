@@ -332,3 +332,86 @@ describe('method policy', () => {
     expect(schemaHash(write)).toBe(schemaHash(read));
   });
 });
+
+describe('checkParams', () => {
+  const strict = {
+    ...spec('a.set', 'main'),
+    params: {
+      type: 'object',
+      required: ['n'],
+      properties: { n: { type: 'integer', minimum: 0 }, s: { type: 'string' } },
+      additionalProperties: false,
+    },
+  };
+  const make = (checkParams?: boolean) => {
+    const callWindow = vi.fn(async () => 'window');
+    const main = vi.fn(() => 'main');
+    const r = createApiRouter({
+      methods: [strict, { ...strict, name: 'w.set', target: 'editor' }, spec('a.get', 'main')],
+      callWindow,
+      ...(checkParams !== undefined && { checkParams }),
+    });
+    registerMainApiHandler(r, 'a.set', main);
+    registerMainApiHandler(r, 'a.get', main);
+    return { r, callWindow, main };
+  };
+
+  it('refuses wrong params before main or a window gets them', async () => {
+    const { r, callWindow, main } = make(true);
+    for (const method of ['a.set', 'w.set'])
+      await expect(routeApiCall(r, method, { n: -1, s: 1 })).rejects.toMatchObject({
+        apiError: {
+          code: 'invalid',
+          message: 'n must be at least 0, not -1 (`paramProblems` lists more)',
+          data: {
+            path: ['n'],
+            paramProblems: [
+              { path: ['n'], message: 'n must be at least 0, not -1' },
+              { path: ['s'], message: 's must be a string, not 1' },
+            ],
+          },
+        },
+      });
+    await expect(routeApiCall(r, 'a.set', [])).rejects.toMatchObject({
+      apiError: { code: 'invalid', message: 'the params must be an object, not an array' },
+    });
+    expect(callWindow).not.toHaveBeenCalled();
+    expect(main).not.toHaveBeenCalled();
+    expect(await routeApiCall(r, 'a.set', { n: 0 })).toBe('main');
+    expect(await routeApiCall(r, 'w.set', { n: 0 })).toBe('window');
+  });
+
+  it('gives the handler the params as they came', async () => {
+    const { r, main } = make(true);
+    for (const params of [undefined, null]) {
+      await routeApiCall(r, 'a.get', params);
+      expect(main).toHaveBeenLastCalledWith(params);
+    }
+  });
+
+  it('without it only unknown names are refused, as before', async () => {
+    for (const { r, main } of [make(), make(false)]) {
+      expect(await routeApiCall(r, 'a.set', { n: 'x' })).toBe('main');
+      expect(await routeApiCall(r, 'a.set', [])).toBe('main');
+      expect(main).toHaveBeenCalledTimes(2);
+      await expect(routeApiCall(r, 'a.set', { m: 1 })).rejects.toMatchObject({
+        apiError: { code: 'invalid', message: 'unknown param m', data: { path: ['m'] } },
+      });
+    }
+  });
+
+  it('a schema it cannot check stops the start', () => {
+    const methods = [{ ...strict, params: { properties: { a: { pattern: 'x' } }, not: {} } }];
+    const callWindow = vi.fn();
+    expect(() => createApiRouter({ methods, callWindow, checkParams: true })).toThrow(
+      'a.set (properties.a.pattern, not)',
+    );
+    expect(() => createApiRouter({ methods, callWindow })).not.toThrow();
+  });
+
+  it('knows every keyword of a real catalogue', () => {
+    expect(() =>
+      createApiRouter({ methods: API_METHODS, callWindow: vi.fn(), checkParams: true }),
+    ).not.toThrow();
+  });
+});
