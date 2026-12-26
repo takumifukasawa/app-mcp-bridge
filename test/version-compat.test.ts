@@ -15,6 +15,9 @@ import * as mcp010 from 'bridge-0.1.0/mcp';
 import * as contract012 from 'bridge-0.1.2/contract';
 import * as host012 from 'bridge-0.1.2/host';
 import * as mcp012 from 'bridge-0.1.2/mcp';
+import * as contract020 from 'bridge-0.2.0/contract';
+import * as host020 from 'bridge-0.2.0/host';
+import * as mcp020 from 'bridge-0.2.0/mcp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as contractSrc from '../src/contract/index.js';
 import type { ApiMethodSpec } from '../src/contract/index.js';
@@ -58,6 +61,7 @@ const SOURCES: Version = {
 const PUBLISHED: readonly Version[] = [
   { name: '0.1.0', app: { ...contract010, ...host010 }, mcp: mcp010, inlineImage: false },
   { name: '0.1.2', app: { ...contract012, ...host012 }, mcp: mcp012, inlineImage: true },
+  { name: '0.2.0', app: { ...contract020, ...host020 }, mcp: mcp020, inlineImage: true },
 ];
 
 const PAIRS = PUBLISHED.flatMap((old) => [

@@ -55,6 +55,7 @@
     "@types/node": "^22.0.0",
     "bridge-0.1.0": "npm:app-mcp-bridge@0.1.0",
     "bridge-0.1.2": "npm:app-mcp-bridge@0.1.2",
+    "bridge-0.2.0": "npm:app-mcp-bridge@0.2.0",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
     "globals": "^17.15.0",
